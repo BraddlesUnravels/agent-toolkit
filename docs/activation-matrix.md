@@ -1,0 +1,467 @@
+
+# Activation Matrix
+
+This document describes how the Agent Toolkit's instructions, skills and custom agents are intended to be discovered and applied by GitHub Copilot CLI.
+
+It distinguishes configured applicability from actual runtime activation.
+
+The source files and their frontmatter are authoritative. This matrix documents the current toolkit; it does not independently establish that Copilot has loaded or invoked every component.
+
+## Activation model
+
+The toolkit has three component types.
+
+| Component | Primary mechanism | Intended behaviour |
+| --- | --- | --- |
+| Instructions | File-path matching through `applyTo` | Apply relevant engineering guidance to matching files. |
+| Skills | Skill description and task relevance | Load specialist guidance when needed. |
+| Agents | Agent description and delegation eligibility | Delegate when a distinct responsibility or independent context justifies it. |
+
+The toolkit aims to maximise useful guidance relative to its context and coordination costs.
+
+Instructions should not repeat procedures better handled by skills. Skills should not become agents unless a meaningful responsibility, authority, toolset or context distinction requires it.
+
+## 1. Instructions
+
+The toolkit contains 15 instruction files in three groups:
+
+- Core: 4
+- Engineering: 8
+- Languages and frameworks: 3
+
+Instruction files use YAML `applyTo` patterns.
+
+A matching file path establishes configured applicability. It does not prove that every rule within the instruction is relevant to the current task.
+
+### Core instructions
+
+All four core instructions currently use:
+
+```yaml
+applyTo: "**"
+```
+
+They therefore have broad file applicability rather than task-specific routing.
+
+| Instruction | Purpose |
+| --- | --- |
+| `agent-operations` | Authorised execution, scope, delegation and efficient collaboration. |
+| `implementation-readability` | Readable, maintainable implementation consistent with repository conventions. |
+| `review-verification` | Evidence-based review and risk-proportionate verification. |
+| `test-design` | Meaningful, behaviour-focused tests and regression coverage. |
+
+Source directory:
+
+```text
+instructions/core/
+```
+
+These instructions establish general engineering expectations.
+
+**Context consideration:** All four may apply during ordinary file work. They are not dynamically filtered according to the semantic type of the task.
+
+### Engineering instructions
+
+| Instruction | Applicable files | Primary concern |
+| --- | --- | --- |
+| `api-contracts` | TypeScript, JavaScript, Python, GraphQL, OpenAPI and Swagger files | External contracts, request validation and compatibility. |
+| `application-security` | TS, TSX, JS, JSX, MJS, Python and SQL files | Trust boundaries, authorisation and sensitive data. |
+| `async-reliability` | TypeScript, JavaScript, Python and Java files | Concurrency, retries, cancellation and partial failure. |
+| `database-persistence` | Database files, migrations and broad application source extensions | Data integrity, queries, transactions and migrations. |
+| `dependency-ci-security` | Dependency manifests, lockfiles and CI configurations | Reproducible builds, supply-chain security and CI permissions. |
+| `deployment-runtime` | Containers, infrastructure, deployment and release configurations | Deployment safety, runtime lifecycle and recovery. |
+| `error-handling-logging` | TS, TSX, JS, JSX, MJS and Python files | Expected errors, propagation and centralised logging. |
+| `runtime-configuration` | Configuration directories and recognised settings files | Configuration validation and safe environment handling. |
+
+Source directory:
+
+```text
+instructions/engineering/
+```
+
+The actual YAML patterns determine applicability. The categories above are summaries, not replacements for those patterns.
+
+#### Broad extension matching
+
+Some engineering instructions deliberately match broad source-file extensions.
+
+For example, editing a TypeScript file can make API, application security, asynchronous reliability, database and error-handling guidance applicable even if the specific change only concerns one of those areas.
+
+Do not interpret the instruction filename as an additional semantic activation condition.
+
+#### Known pattern issues
+
+Two current source patterns appear inconsistent with their intended file coverage.
+
+**API contracts**
+
+```text
+**/*.mjs.java
+```
+
+This matches filenames ending in `.mjs.java`, not ordinary `.mjs` or `.java` source files.
+
+The likely intended patterns are:
+
+```text
+**/*.mjs,**/*.java
+```
+
+**Asynchronous reliability**
+
+```text
+**/.mjs
+```
+
+This does not match ordinary JavaScript module filenames such as `src/worker.mjs`.
+
+The likely intended pattern is:
+
+```text
+**/*.mjs
+```
+
+These are identified source issues, not changes performed by this document.
+
+Any correction should be made in the instruction frontmatter and verified with Copilot CLI.
+
+### Languages and frameworks
+
+| Instruction | Current `applyTo` coverage | Primary concern |
+| --- | --- | --- |
+| `optional-values` | `**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/*.js,**/*.jsx,**/*.mjs,**/*.cjs` | `undefined`, `null`, omitted properties and boundary contracts. |
+| `typescript` | `**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/tsconfig*.json` | Type safety, public contracts and module conventions. |
+| `ui-state-accessibility` | `**/*.tsx,**/*.jsx,**/*.html,**/*.css,**/*.scss,**/*.mdx,**/*.component.ts` | UI state, accessibility and interaction behaviour. |
+
+Source directory:
+
+```text
+instructions/languages-and-frameworks/
+```
+
+These instructions are selected by applicable file paths, not by framework names mentioned in a user's prompt.
+
+## 2. Example instruction applicability
+
+The following examples illustrate expected file-path matching for the current instruction frontmatter.
+
+They are not measurements of Copilot runtime behaviour.
+
+### General documentation
+
+File:
+
+```text
+README.md
+```
+
+Expected applicability:
+
+- `agent-operations`
+- `implementation-readability`
+- `review-verification`
+- `test-design`
+
+The engineering and language-specific instruction patterns do not otherwise target this filename.
+
+### TypeScript backend
+
+File:
+
+```text
+src/server.ts
+```
+
+Expected applicability:
+
+- All four core instructions
+- `api-contracts`
+- `application-security`
+- `async-reliability`
+- `database-persistence`
+- `error-handling-logging`
+- `optional-values`
+- `typescript`
+
+The database instruction's broad TypeScript matching does not mean every TypeScript change requires database-specific work.
+
+### TypeScript UI
+
+File:
+
+```text
+src/components/UserForm.tsx
+```
+
+Expected applicability:
+
+- All four core instructions
+- `api-contracts`
+- `application-security`
+- `async-reliability`
+- `database-persistence`
+- `error-handling-logging`
+- `optional-values`
+- `typescript`
+- `ui-state-accessibility`
+
+This illustrates why broad source-extension matching can increase context usage.
+
+### Infrastructure
+
+File:
+
+```text
+infra/main.tf
+```
+
+Expected applicability:
+
+- All four core instructions
+- `deployment-runtime`
+
+The Azure infrastructure skill is not automatically activated simply because a Terraform file is being edited.
+
+### JavaScript module
+
+File:
+
+```text
+src/worker.mjs
+```
+
+Expected applicability:
+
+- All four core instructions
+- `application-security`
+- `error-handling-logging`
+- `optional-values`
+
+The existing malformed `.mjs` patterns may prevent `api-contracts` and `async-reliability` from matching this file as intended.
+
+### CI workflow
+
+File:
+
+```text
+.github/workflows/ci.yml
+```
+
+Expected applicability:
+
+- All four core instructions
+- `dependency-ci-security`
+
+Additional guidance may become relevant depending on the specific workflow filename and other matching patterns.
+
+## 3. Skills
+
+The toolkit contains six task-specific skills.
+
+Skills are intended to provide specialised procedures without making those procedures part of every coding prompt.
+
+| Skill | Intended activation |
+| --- | --- |
+| `architecture-readiness` | Assessing consequential architecture choices, implementation plans and integration risks. |
+| `engineering-investigation` | Resolving uncertain engineering behaviour through inspection, documentation and reproducible evidence. |
+| `database-change` | Planning and validating consequential migrations, backfills and database compatibility changes. |
+| `ssr-response-verification` | Verifying server-rendered HTTP responses, redirects, caching, request isolation and hydration. |
+| `repository-scaffolding` | Establishing or substantially updating a runnable repository foundation. |
+| `azure-infrastructure` | Inspecting, troubleshooting and safely changing Azure infrastructure with appropriate tooling. |
+
+Source directory:
+
+```text
+skills/
+```
+
+Each skill has a `SKILL.md` containing a name, description and procedural guidance.
+
+### Skill-selection principles
+
+Use a skill when the task benefits from specialised knowledge or a repeatable workflow.
+
+Do not require a skill for routine tasks adequately handled by the default agent and applicable instructions.
+
+A skill does not create a new agent, establish an independent context or grant additional permissions.
+
+Skill discovery and automatic selection depend on Copilot's runtime behaviour and cannot be guaranteed merely by placing the files in the correct directory.
+
+## 4. Custom agents
+
+The toolkit contains three custom agent profiles.
+
+| Agent | Responsibility | Appropriate use |
+| --- | --- | --- |
+| `coordinator` | Delegation, dependency resolution and cross-workstream integration | Complex work spanning genuinely independent implementation responsibilities. |
+| `independent-reviewer` | Independent assessment and evidence-backed verdict | Formal review of a defined implementation candidate. |
+| `appsec-engineer` | Authorised hands-on application security assessment | Security testing that requires a distinct assessment responsibility and toolset. |
+
+Source directory:
+
+```text
+agents/
+```
+
+### Coordinator
+
+The Coordinator is intended for work that benefits from coordinated delegation, dependency management and integration.
+
+It is not required for routine implementation tasks.
+
+The built-in conversational agent remains a valid default. The Coordinator is not intended to become a mandatory intermediary for all tasks.
+
+### Independent Reviewer
+
+The Independent Reviewer is responsible for assessing an implementation candidate without authoring its fixes.
+
+Use it when independence is materially valuable or formal review is required.
+
+Routine validation can remain with the implementation owner when a separate review context is unnecessary.
+
+### Application Security Engineer
+
+The Application Security Engineer is intended for authorised security assessments involving application behaviour, containers, authentication or authorisation boundaries.
+
+It is distinct from ordinary secure coding guidance.
+
+Do not invoke it merely because a task touches application code or includes routine security considerations.
+
+### Invocation configuration
+
+All three current agent profiles declare:
+
+```yaml
+disable-model-invocation: false
+```
+
+This permits model-selected invocation.
+
+It does not require Copilot to select the agent or guarantee that an eligible agent will be invoked.
+
+The current profiles also declare:
+
+```yaml
+include-custom-instructions: true
+```
+
+Custom instructions remain subject to the relevant Copilot discovery and applicability mechanisms.
+
+## 5. Choosing between instructions, skills and agents
+
+Use the lowest-cost component that provides the required capability.
+
+| Requirement | Preferred mechanism |
+| --- | --- |
+| Recurring engineering convention | Instruction |
+| File-type-specific constraint | Path-specific instruction |
+| Specialised procedure or investigation | Skill |
+| Distinct review responsibility | Independent agent, when justified |
+| Distinct tools or authority boundary | Custom agent, when justified |
+| Multi-workstream coordination | Coordinator, when justified |
+| Routine implementation | Default coding agent with applicable guidance |
+
+An agent earns its place when it needs a genuinely distinct responsibility, authority boundary, toolset or isolated context.
+
+Otherwise, use the existing agent with an appropriate skill.
+
+The objective is not to minimise token consumption indiscriminately. It is to maximise useful guidance relative to context, coordination, latency and maintenance costs.
+
+## 6. Runtime verification
+
+Three different outcomes must be evaluated separately:
+
+| State | Meaning | Verification |
+| --- | --- | --- |
+| Installed | Files exist in the destination. | Installer `verify` command |
+| Discovered | Copilot recognises the component. | CLI agent, skill and instruction listings |
+| Applied or invoked | Copilot uses the guidance for a relevant task. | Representative runtime test |
+
+### Check installed files
+
+```bash
+node install.mjs verify --scope user
+```
+
+For project scope, supply the target repository.
+
+### Check discovery
+
+In Copilot CLI:
+
+```text
+/agent
+/skills list
+/instructions
+```
+
+Use:
+
+```text
+/skills get azure-infrastructure
+```
+
+to inspect a specific skill.
+
+### Check actual applicability
+
+Use representative tasks targeting distinct file types:
+
+1. Edit a general Markdown file.
+2. Edit a TypeScript backend file.
+3. Edit a TSX UI component.
+4. Edit a database migration.
+5. Edit a CI workflow.
+6. Edit an infrastructure file.
+
+Inspect the instructions Copilot reports as loaded or applicable, where supported by the installed CLI version.
+
+Compare observed activation with the file patterns documented above.
+
+### Check agent and skill routing
+
+Test both explicit and inferred selection.
+
+For example:
+
+- Explicitly request an engineering investigation.
+- Request an ordinary code change without naming any special agent.
+- Request a consequential architecture assessment.
+- Request independent review of a defined implementation candidate.
+- Request an authorised application security assessment.
+
+Determine whether the appropriate skill or agent is discovered, selected and used.
+
+Do not treat a successful explicit invocation as proof of automatic routing.
+
+Record the Copilot CLI version when evaluating behaviour.
+
+## 7. Scope and precedence considerations
+
+Personal and project installations can both contribute applicable guidance.
+
+Avoid assuming that project instructions automatically replace personal instructions.
+
+Duplicate instructions can increase context usage or create inconsistent guidance.
+
+When components exist at both scopes, verify the effective discovery and selection behaviour in the installed Copilot CLI version.
+
+Prefer a single installation scope unless distribution requirements justify both.
+
+## 8. Known limitations
+
+- Instruction path matching does not provide general semantic task routing.
+- Broad `applyTo` globs may include guidance outside its immediate subject area.
+- Some existing `.mjs` globs appear malformed.
+- Skill and agent descriptions support routing but do not guarantee selection.
+- Filesystem verification does not establish runtime activation.
+- Copilot CLI behaviour may change between versions.
+- The toolkit currently supports GitHub Copilot CLI only.
+
+Future harness adapters should preserve the underlying engineering guidance while translating platform-specific discovery and activation metadata.
+
+## References
+
+- [Installation](installation.md)
+- [Authoring Principles](../AUTHORING_PRINCIPLES.md)
+- [GitHub Copilot documentation](https://docs.github.com/en/copilot)

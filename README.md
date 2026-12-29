@@ -1,0 +1,123 @@
+# Agent Toolkit — GitHub Copilot CLI Agents, Skills & Instructions
+
+Portable engineering guidance for **GitHub Copilot CLI**: custom coding agents, on-demand agent skills and modular coding instructions. Install at user or repository scope with a standalone Node.js script—**no Git clone or npm dependencies required**.
+
+The toolkit aims to improve code quality and agent behaviour without loading every rule into every task. GitHub Copilot CLI is the supported harness; other coding-assistant adapters are a future possibility, not a current feature.
+
+## Quick start (no clone)
+
+Requires Node.js 20+ and GitHub Copilot CLI for use after installation. Review the installer before running it.
+
+Download the installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BraddlesUnravels/agent-toolkit/main/scripts/install.mjs -o install.mjs
+```
+
+Preview a **personal installation**:
+
+```bash
+node install.mjs install --scope user --dry-run
+```
+
+Install:
+
+```bash
+node install.mjs install --scope user
+```
+
+For a **specific repository**, supply its absolute path instead:
+
+```bash
+node install.mjs install --scope project --repo /absolute/path/to/project --dry-run
+node install.mjs install --scope project --repo /absolute/path/to/project
+```
+
+The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_OR_TAG`.
+
+Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
+
+## What's included
+
+| Component | Purpose | Location |
+| --- | --- | --- |
+| **3 custom agents** | Coordinator, independent reviewer and application-security specialist | [`agents/`](agents/) |
+| **6 agent skills** | Architecture readiness, engineering investigation, database change, SSR response verification, repository scaffolding and Azure infrastructure | [`skills/`](skills/) |
+| **15 modular instructions** | Engineering conventions covering code quality, TypeScript, APIs, database changes, security, testing, reliability and agent operation | [`instructions/`](instructions/) |
+| **Installer** | User/project installation, dry-run, updates, integrity checks and uninstall | [`scripts/install.mjs`](scripts/install.mjs) |
+
+### Design principles
+
+- **Relevant context, not blanket instructions:** Use file-scoped instructions and on-demand skills where appropriate.
+- **Agents only when justified:** Add a distinct agent for a real responsibility, authority, toolset or context boundary.
+- **Preserve review independence:** Keep security, review and verification boundaries meaningful.
+- **One canonical source:** Maintain the toolkit here; install compatible files into Copilot's native discovery paths.
+
+See [authoring principles](AUTHORING_PRINCIPLES.md) for the rationale. This document is maintenance guidance, not an always-on runtime instruction.
+
+## Installation destinations
+
+| Component | User scope | Project scope |
+| --- | --- | --- |
+| Agents | `~/.copilot/agents/` | `.github/agents/` |
+| Skills | `~/.copilot/skills/` | `.github/skills/` |
+| Instructions | `~/.copilot/instructions/` | `.github/instructions/` |
+
+The installer respects `COPILOT_HOME` and follows a symlinked Copilot home to its physical directory. Nested instruction directories are retained. It does not overwrite `copilot-instructions.md` or alter Copilot credentials, configuration or permissions.
+
+Avoid installing the same instructions at both user and project scope without reviewing duplication: Copilot can combine applicable instructions from both scopes.
+
+## Updates, verification and removal
+
+Rerun the same installation command to fetch the latest toolkit sources:
+
+```bash
+node install.mjs install --scope user --dry-run
+node install.mjs install --scope user
+```
+
+To update the **installer itself**, download `install.mjs` again from `main`. A Git clone is not required.
+
+Inspect the installed-file status or check integrity:
+
+```bash
+node install.mjs status --scope user
+node install.mjs verify --scope user
+```
+
+Preview and uninstall toolkit-owned files:
+
+```bash
+node install.mjs uninstall --scope user --dry-run
+node install.mjs uninstall --scope user
+```
+
+For project scope, replace `--scope user` with `--scope project --repo /absolute/path/to/project`.
+
+### Safety and ownership
+
+The installer refuses to overwrite existing unmanaged or locally modified files. It records managed destination paths and content hashes in `.agent-toolkit/manifest.json` under the selected Copilot configuration directory. Updates and uninstall operate on tracked files, preserving files owned by someone else. An installation preview does not change files.
+
+The installer checks source frontmatter and managed paths; it does not prove that GitHub Copilot will automatically select or load every component. If a conflicting custom agent or instruction already exists, review it before removing or replacing it. Do not run multiple installers concurrently.
+
+## Check discovery in Copilot CLI
+
+Start a fresh Copilot CLI session after installation and check:
+
+1. `/agent` — the three custom agent profiles.
+2. `/skills list` and `/skills get azure-infrastructure` — skill discovery and locations.
+3. `/instructions` — modular instructions and their applicability.
+
+These checks distinguish *files installed* from *components discovered*. Automatic agent delegation or task-specific instruction activation requires behavioural verification and may depend on the installed Copilot CLI version.
+
+## Repository guidance
+
+- Source files under `agents/`, `skills/` and `instructions/` are authoritative; do not edit installed copies and expect those edits to persist through updates.
+- Preserve approved component content and avoid adding agents or globally loaded instructions without a clear benefit.
+- See [installation documentation](docs/installation.md) and [activation matrix](docs/activation-matrix.md) for further context. Confirm platform-specific details against your installed Copilot CLI version.
+
+**Current support:** GitHub Copilot CLI. This is not a general-purpose agent runtime or a prepackaged installer for other coding assistants.
+
+## License
+
+Licensed under the [MIT License](LICENSE.md).
