@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/tsconfig*.json"
+applyTo: "**/*.{ts,tsx,mts,cts},**/tsconfig*.json"
 ---
 
 # TypeScript and Module Conventions

@@ -1,6 +1,5 @@
-
 ---
-applyTo: "**/Dockerfile,**/Dockerfile.*,**/compose.yml,**/compose.yaml,**/docker-compose*.yml,**/docker-compose*.yaml,**/k8s/**,**/kubernetes/**,**/helm/**,**/charts/**,**/deploy/**,**/deployment/**,**/infra/**,**/infrastructure/**,**/*.tf,**/*.bicep,**/serverless.yml,**/serverless.yaml,**/fly.toml,**/render.yaml,**/Procfile,**/.github/workflows/*deploy*.yml,**/.github/workflows/*deploy*.yaml,**/.github/workflows/*release*.yml,**/.github/workflows/*release*.yaml"
+applyTo: "**/{Dockerfile,Procfile,fly.toml,render.yaml},**/Dockerfile.*,**/{compose,docker-compose*,serverless}.{yml,yaml},**/{k8s,kubernetes,helm,charts,deploy,deployment,infra,infrastructure}/**,**/*.{tf,bicep},**/.github/workflows/*{deploy,release}*.{yml,yaml}"
 ---
 
 # Deployment and Runtime Lifecycle

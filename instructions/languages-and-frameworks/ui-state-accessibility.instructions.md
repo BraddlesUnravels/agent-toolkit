@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.tsx,**/*.jsx,**/*.html,**/*.css,**/*.scss,**/*.mdx,**/*.component.ts"
+applyTo: "**/*.{tsx,jsx,html,css,scss,mdx},**/*.component.ts"
 ---
 
 # UI State and Accessibility

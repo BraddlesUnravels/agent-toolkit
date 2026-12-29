@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.mjs,**/*.py,**/*.sql"
+applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,sh,bash,zsh}"
 ---
 
 # Application Security

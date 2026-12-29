@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.mjs,**/*.py"
+applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,java}"
 ---
 
 # Error Handling and Logging

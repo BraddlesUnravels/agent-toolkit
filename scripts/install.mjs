@@ -37,12 +37,12 @@ const SHA1 = /^[a-f0-9]{40}$/;
 
 const help = `Usage:
   node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--dry-run]
-  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref TAG_OR_SHA] [--dry-run]
+  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run]
   node install.mjs status|verify|uninstall --scope user|project [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
 
 A complete local checkout is used when present; otherwise files are fetched from
 BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-GITHUB_TOKEN is optional for private repositories or higher API limits.`;
+Private repositories are not supported.`;
 
 function parseArgs(argv) {
   const [command, ...args] = argv;

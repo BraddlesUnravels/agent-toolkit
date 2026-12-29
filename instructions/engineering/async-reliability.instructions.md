@@ -1,6 +1,5 @@
-
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/.mjs,**/*.py,**/*.java"
+applyTo: "**/*.{ts,tsx,js,jsx,mjs,py,java}"
 ---
 
 # Asynchronous Operations and Reliability

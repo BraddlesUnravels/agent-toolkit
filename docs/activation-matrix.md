@@ -29,7 +29,9 @@ The toolkit contains 15 instruction files in three groups:
 - Engineering: 8
 - Languages and frameworks: 3
 
-Instruction files use YAML `applyTo` patterns.
+Instruction files use YAML `applyTo` patterns. In Copilot CLI 1.0.129, the
+file-reading tool viewing a matching path is sufficient for path activation; an
+edit is not required.
 
 A matching file path establishes configured applicability. It does not prove that every rule within the instruction is relevant to the current task.
 
@@ -64,13 +66,13 @@ These instructions establish general engineering expectations.
 
 | Instruction | Applicable files | Primary concern |
 | --- | --- | --- |
-| `api-contracts` | TypeScript, JavaScript, Python, GraphQL, OpenAPI and Swagger files | External contracts, request validation and compatibility. |
-| `application-security` | TS, TSX, JS, JSX, MJS, Python and SQL files | Trust boundaries, authorisation and sensitive data. |
+| `api-contracts` | TypeScript, JavaScript, MJS, Python, Java, GraphQL, OpenAPI and Swagger files | External contracts, request validation and compatibility. |
+| `application-security` | TS/TSX/MTS/CTS, JS/JSX/MJS/CJS, Python, SQL and shell-script files | Trust boundaries, authorisation and sensitive data. |
 | `async-reliability` | TypeScript, JavaScript, Python and Java files | Concurrency, retries, cancellation and partial failure. |
 | `database-persistence` | Database files, migrations and broad application source extensions | Data integrity, queries, transactions and migrations. |
 | `dependency-ci-security` | Dependency manifests, lockfiles and CI configurations | Reproducible builds, supply-chain security and CI permissions. |
 | `deployment-runtime` | Containers, infrastructure, deployment and release configurations | Deployment safety, runtime lifecycle and recovery. |
-| `error-handling-logging` | TS, TSX, JS, JSX, MJS and Python files | Expected errors, propagation and centralised logging. |
+| `error-handling-logging` | TS/TSX/MTS/CTS, JS/JSX/MJS/CJS, Python and Java files | Expected errors, propagation and centralised logging. |
 | `runtime-configuration` | Configuration directories and recognised settings files | Configuration validation and safe environment handling. |
 
 Source directory:
@@ -89,49 +91,38 @@ For example, editing a TypeScript file can make API, application security, async
 
 Do not interpret the instruction filename as an additional semantic activation condition.
 
-#### Known pattern issues
+#### Final patterns
 
-Two current source patterns appear inconsistent with their intended file coverage.
+Copilot CLI 1.0.129 retains each brace expression as one pattern. The current
+expressions are:
 
-**API contracts**
-
-```text
-**/*.mjs.java
+```yaml
+api-contracts: "**/*.{ts,tsx,js,jsx,mjs,py,java,graphql,gql},**/*{openapi,swagger}*.{yaml,yml,json}"
+application-security: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,sh,bash,zsh}"
+async-reliability: "**/*.{ts,tsx,js,jsx,mjs,py,java}"
+database-persistence: "**/*.{sql,prisma,cql,cypher,surql,aql,sparql,dbml,hql,kql,ts,tsx,js,jsx,py,java},**/redis*.conf,**/firestore.{rules,indexes.json},**/migrations/**"
+dependency-ci-security: "**/.github/workflows/*.{yml,yaml},**/.github/workflows/actions.lock,**/action.{yml,yaml},**/.gitlab-ci.yml,**/.circleci/config.yml,**/{package,package-lock,npm-shrinkwrap,composer}.json,**/{yarn,bun,uv,poetry,Pipfile,Cargo,Gemfile,composer}.lock,**/{pyproject,Cargo}.toml,**/requirements*.txt,**/go.{mod,sum},**/{pnpm-lock.yaml,pom.xml,build.gradle,build.gradle.kts,Pipfile,Gemfile,Dockerfile},**/Dockerfile.*"
+deployment-runtime: "**/{Dockerfile,Procfile,fly.toml,render.yaml},**/Dockerfile.*,**/{compose,docker-compose*,serverless}.{yml,yaml},**/{k8s,kubernetes,helm,charts,deploy,deployment,infra,infrastructure}/**,**/*.{tf,bicep},**/.github/workflows/*{deploy,release}*.{yml,yaml}"
+error-handling-logging: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,java}"
+runtime-configuration: "**/{config,configuration}/**,**/{config,settings}.{ts,js,py},**/env.{ts,js},**/.env.{example,sample,template},**/application*.{yml,yaml},**/appsettings*.json"
 ```
 
-This matches filenames ending in `.mjs.java`, not ordinary `.mjs` or `.java` source files.
+Removing `*.rdb` and `*.aof` from database guidance is intentional: they are
+Redis data files, not database definitions or configuration. Other supported
+database paths remain covered.
 
-The likely intended patterns are:
-
-```text
-**/*.mjs,**/*.java
-```
-
-**Asynchronous reliability**
-
-```text
-**/.mjs
-```
-
-This does not match ordinary JavaScript module filenames such as `src/worker.mjs`.
-
-The likely intended pattern is:
-
-```text
-**/*.mjs
-```
-
-These are identified source issues, not changes performed by this document.
-
-Any correction should be made in the instruction frontmatter and verified with Copilot CLI.
+Brace syntax is not documented on the current official custom-instructions
+page. Keep representative runtime regression probes. If a future CLI rejects an
+expression, replace only the affected expression with its comma-separated
+expansion and verify that form instead.
 
 ### Languages and frameworks
 
 | Instruction | Current `applyTo` coverage | Primary concern |
 | --- | --- | --- |
-| `optional-values` | `**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/*.js,**/*.jsx,**/*.mjs,**/*.cjs` | `undefined`, `null`, omitted properties and boundary contracts. |
-| `typescript` | `**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/tsconfig*.json` | Type safety, public contracts and module conventions. |
-| `ui-state-accessibility` | `**/*.tsx,**/*.jsx,**/*.html,**/*.css,**/*.scss,**/*.mdx,**/*.component.ts` | UI state, accessibility and interaction behaviour. |
+| `optional-values` | `**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}` | `undefined`, `null`, omitted properties and boundary contracts. |
+| `typescript` | `**/*.{ts,tsx,mts,cts},**/tsconfig*.json` | Type safety, public contracts and module conventions. |
+| `ui-state-accessibility` | `**/*.{tsx,jsx,html,css,scss,mdx},**/*.component.ts` | UI state, accessibility and interaction behaviour. |
 
 Source directory:
 
@@ -233,11 +224,36 @@ src/worker.mjs
 Expected applicability:
 
 - All four core instructions
+- `api-contracts`
 - `application-security`
+- `async-reliability`
 - `error-handling-logging`
 - `optional-values`
 
-The existing malformed `.mjs` patterns may prevent `api-contracts` and `async-reliability` from matching this file as intended.
+### TypeScript module variants
+
+Files:
+
+```text
+src/types.mts
+src/legacy.cts
+```
+
+Expected applicability includes TypeScript, optional-value, application-security
+and error-handling guidance in addition to the four core instructions.
+
+### CommonJS and shell scripts
+
+File `src/legacy.cjs` should receive application-security, error-handling and
+optional-value guidance. Files ending in `.sh`, `.bash` or `.zsh` should receive
+application-security guidance.
+
+### Containers and deployment configuration
+
+Files such as `main.bicep`, `docker-compose.dev.yml` and
+`.github/workflows/deploy.yml` should receive deployment/runtime guidance.
+The workflow and dependency/lockfile surfaces retain dependency/CI security
+where their patterns match.
 
 ### CI workflow
 
@@ -405,16 +421,27 @@ to inspect a specific skill.
 
 ### Check actual applicability
 
-Use representative tasks targeting distinct file types:
+In Copilot CLI 1.0.129, a fresh session may view representative fixtures
+without editing them. Inspect the instructions the CLI reports as loaded.
 
-1. Edit a general Markdown file.
-2. Edit a TypeScript backend file.
-3. Edit a TSX UI component.
-4. Edit a database migration.
-5. Edit a CI workflow.
-6. Edit an infrastructure file.
+At minimum, probe:
 
-Inspect the instructions Copilot reports as loaded or applicable, where supported by the installed CLI version.
+| Fixture | Required path-scoped instructions |
+| --- | --- |
+| `fixture.mjs` | API contracts, application security, async reliability, error handling and optional values |
+| `fixture.ts` | TypeScript/backend source set |
+| `fixture.tsx` | TypeScript/UI source set, including database persistence |
+| `fixture.mts`, `fixture.cts` | TypeScript, optional values, application security and error handling |
+| `fixture.cjs` | Application security, error handling and optional values |
+| `fixture.sh`, `fixture.bash`, `fixture.zsh` | Application security |
+| `main.bicep` | Deployment/runtime |
+| `.github/workflows/deploy.yml` | Dependency/CI security and deployment/runtime |
+| `bun.lock` | Dependency/CI security |
+| `docker-compose.dev.yml` | Deployment/runtime |
+| `notes.txt` | No path-scoped engineering instruction |
+
+Also retain representative coverage for `firestore.indexes.json`,
+`.env.example`, `build.gradle.kts` and `redis.conf`.
 
 Compare observed activation with the file patterns documented above.
 
@@ -452,9 +479,12 @@ Prefer a single installation scope unless distribution requirements justify both
 
 - Instruction path matching does not provide general semantic task routing.
 - Broad `applyTo` globs may include guidance outside its immediate subject area.
-- Some existing `.mjs` globs appear malformed.
+- Brace syntax requires representative runtime probes until the CLI documents it.
 - Skill and agent descriptions support routing but do not guarantee selection.
 - Filesystem verification does not establish runtime activation.
+- `scripts/copilot/paths.mjs` remains an unreferenced scaffold module while
+  its ownership is undecided. Adopt it as the canonical installer path helper
+  or remove it in a separate, deliberate change.
 - Copilot CLI behaviour may change between versions.
 - The toolkit currently supports GitHub Copilot CLI only.
 

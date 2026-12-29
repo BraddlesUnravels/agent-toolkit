@@ -1,6 +1,5 @@
-
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.mts,**/*.cts,**/*.js,**/*.jsx,**/*.mjs,**/*.cjs"
+applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
 ---
 
 # Undefined, Null, and Omitted Values

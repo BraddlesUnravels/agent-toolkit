@@ -12,7 +12,7 @@ A rule earns its place when it:
 2. Establishes a convention the assistant might otherwise overlook.
 3. Is not adequately covered by another applicable instruction.
 
-**Genuine improvement is not the same as stylistic compression.** Retain specificity that improves correctness, safety or consistency. Remove duplicated or low-value guidance. Consider activation breadth, not only per-file word counts.
+**Genuine improvement is not the same as stylistic compression.** Retain specificity that improves correctness, safety or consistency. Remove duplicated or low-value guidance. Consider activation breadth, not only per-file word counts. Path-scoped `applyTo` text and agent/skill descriptions occupy context even when their bodies are not loaded; keep globs compact. Frontmatter must start on line 1, or Copilot CLI loads a scoped instruction unconditionally.
 
 ## 2. Agent justification — highest priority
 

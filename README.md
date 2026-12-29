@@ -33,7 +33,7 @@ node install.mjs install --scope project --repo /absolute/path/to/project --dry-
 node install.mjs install --scope project --repo /absolute/path/to/project
 ```
 
-The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_OR_TAG`.
+The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_TAG_OR_SHA`. Private repositories are unsupported.
 
 Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
 
@@ -54,6 +54,8 @@ Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` 
 - **One canonical source:** Maintain the toolkit here; install compatible files into Copilot's native discovery paths.
 
 See [authoring principles](AUTHORING_PRINCIPLES.md) for the rationale. This document is maintenance guidance, not an always-on runtime instruction.
+
+The Application Security Engineer inherits the assessment tools available to its Copilot session rather than relying on a closed tool allowlist. It must report browser-dependent checks as untested when no browser tooling is available and must not use inherited write-capable tools to modify the candidate application.
 
 ## Installation destinations
 
@@ -120,4 +122,4 @@ These checks distinguish *files installed* from *components discovered*. Automat
 
 ## License
 
-Licensed under the [MIT License](LICENSE.md).
+Licensed under the [MIT License](LICENCE.md).

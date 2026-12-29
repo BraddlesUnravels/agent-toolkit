@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.sql,**/*.prisma,**/*.cql,**/*.cypher,**/*.surql,**/*.aql,**/*.sparql,**/*.dbml,**/*.hql,**/*.kql,**/*.rdb,**/*.aof,**/redis.conf,**/redis*.conf,**/firestore.rules,**/firestore.indexes.json,**/migrations/**,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.java"
+applyTo: "**/*.{sql,prisma,cql,cypher,surql,aql,sparql,dbml,hql,kql,ts,tsx,js,jsx,py,java},**/redis*.conf,**/firestore.{rules,indexes.json},**/migrations/**"
 ---
 
 # Database Persistence

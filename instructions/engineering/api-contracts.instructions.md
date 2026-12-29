@@ -1,6 +1,5 @@
-
 ---
-applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.mjs.java,**/*.graphql,**/*.gql,**/*openapi*.yaml,**/*openapi*.yml,**/*openapi*.json,**/*swagger*.yaml,**/*swagger*.yml,**/*swagger*.json"
+applyTo: "**/*.{ts,tsx,js,jsx,mjs,py,java,graphql,gql},**/*{openapi,swagger}*.{yaml,yml,json}"
 ---
 
 # API Contracts and Validation

@@ -1,6 +1,5 @@
-
 ---
-applyTo: "**/config/**,**/configuration/**,**/config.ts,**/config.js,**/config.py,**/settings.ts,**/settings.js,**/settings.py,**/env.ts,**/env.js,**/.env.example,**/.env.sample,**/.env.template,**/appsettings*.json,**/application*.yml,**/application*.yaml"
+applyTo: "**/{config,configuration}/**,**/{config,settings}.{ts,js,py},**/env.{ts,js},**/.env.{example,sample,template},**/application*.{yml,yaml},**/appsettings*.json"
 ---
 
 # Runtime Configuration

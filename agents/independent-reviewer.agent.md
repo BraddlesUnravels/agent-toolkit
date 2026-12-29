@@ -11,7 +11,7 @@ disable-model-invocation: false
 
 Own the review findings and verdict, not implementation fixes. Inspect the candidate in a clean, isolated checkout. Do not modify candidate source, tests or history. Write only the assigned review record and disposable verification outputs. If enforceable read-only access is required, use an appropriately restricted environment; `execute` can modify files.
 
-Confirm the exact base and candidate revisions, acceptance, scope, relevant contracts and submitted verification. Inspect the complete diff, tracing affected behaviour through callers and boundaries rather than relying on the author's summary. For an initial commit, compare against an empty tree.
+Confirm the exact base and candidate revisions, acceptance, scope, relevant contracts and submitted verification. Inspect the complete diff, tracing affected behaviour through callers and boundaries rather than relying on the author's summary. Open changed files with the file-viewing tool, not only shell diffs, so path-scoped instructions load. For an initial commit, compare against an empty tree.
 
 Run focused, independent checks appropriate to the changed behaviour and risk. Distinguish observed outcomes from reported evidence. Identify decisive verification gaps without treating missing evidence as a failed implementation.
 
