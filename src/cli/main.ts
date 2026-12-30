@@ -1,0 +1,74 @@
+import { homedir } from "node:os";
+
+import { emptyRenderResult, resolveAdapter } from "../adapters/index";
+import { acquireSource } from "../app/acquire";
+import { renderSource } from "../app/prepare";
+import { executeLifecycle } from "../lifecycle/execute";
+import { help, parseArgs } from "./args";
+import { presentReport } from "./report";
+import { resolveTargetRoot } from "./target-root";
+
+/**
+ * Run the installer CLI. All process-level inputs and outputs are injected so
+ * the command flow can be tested without spawning a process.
+ * Resolves with the process exit code.
+ */
+export interface CliEnvironment {
+  sourceRoot: string;
+  env?: Record<string, string | undefined>;
+  homeDirectory?: string;
+  fetchImpl?: typeof fetch;
+  log?: (line: string) => void;
+  error?: (line: string) => void;
+}
+
+export async function runCli(
+  argv: string[],
+  environment: CliEnvironment,
+): Promise<number> {
+  const {
+    sourceRoot,
+    env = process.env,
+    homeDirectory = homedir(),
+    fetchImpl,
+    log = console.log,
+    error = console.error,
+  } = environment;
+  const options = parseArgs(argv);
+
+  if (options.command === "help") {
+    log(help);
+    return 0;
+  }
+
+  const adapter = resolveAdapter(options.harness);
+  const root = await resolveTargetRoot(adapter, options, {
+    env,
+    homeDirectory,
+  });
+  let rendered = emptyRenderResult(adapter.id, root);
+
+  if (options.command === "install") {
+    const { source, description } = await acquireSource(options, {
+      sourceRoot,
+      fetchImpl,
+    });
+
+    rendered = renderSource(source, { harness: adapter.id, root });
+    for (const diagnostic of rendered.diagnostics ?? []) {
+      error(`DIAGNOSTIC ${diagnostic}`);
+    }
+    log(`Source: ${description}`);
+  }
+
+  const report = await executeLifecycle(options.command, rendered, {
+    dryRun: options.dryRun,
+    acceptDegraded: options.acceptDegraded,
+  });
+  const { out, err, exitCode } = presentReport(options, report);
+
+  for (const line of out) log(line);
+  for (const line of err) error(line);
+
+  return exitCode;
+}

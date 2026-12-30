@@ -36,7 +36,7 @@ Install the toolkit's existing agents, skills and instructions as native Claude 
 
 ### Assumptions
 
-- Node.js 20+, as the README requires. No new dependencies.
+- Node.js 24 LTS+, as the README requires. No new dependencies.
 - The user installs and authenticates Claude Code separately.
 - One Claude Code scope is used per project. [Section 7](#7-harness-and-scope-interactions) explains why.
 
@@ -592,7 +592,7 @@ Make the changes in section 6.3.
   - interrupted create, update and delete operations reconcile;
   - a standalone copy without the adapter works for Copilot and gives a useful error for Claude Code;
   - an existing `CLAUDE.md`, `settings.json` and unrelated rule are unchanged throughout.
-- **Compatibility:** an existing version 1 Copilot manifest works unchanged. Run on Node.js 20 and the current release.
+- **Compatibility:** an existing version 1 Copilot manifest works unchanged. Run on Node.js 24 LTS and the current release.
 - **Accept when:** all tests pass and the Copilot output is byte-identical to M0.
 - **Rollback:** uninstall Claude Code targets with this version first, then revert. The older installer cannot manage them.
 

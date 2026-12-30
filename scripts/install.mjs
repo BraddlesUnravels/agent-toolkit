@@ -1,356 +1,723 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rmdir,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
-import { homedir } from "node:os";
-import path from "node:path";
+// GENERATED FILE - DO NOT EDIT.
+// Built from src/ by `npm run build`; verified in CI with `npm run build:check`.
+// Standalone: bundles every dependency and imports only node: built-ins.
+
+
+// src/main.ts
+import { realpath as realpath2 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
 
-const SOURCE = fileURLToPath(new URL("..", import.meta.url));
-const DEFAULT_GITHUB = "BraddlesUnravels/agent-toolkit";
-const DEFAULT_REF = "main";
+// src/cli/main.ts
+import { homedir } from "node:os";
 
-const MANIFEST = ".agent-toolkit/manifest.json";
-const SHA256 = /^[a-f0-9]{64}$/;
-const COMPONENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const CAPABILITIES = new Set([
+// src/adapters/copilot/location.ts
+import path from "node:path";
+function locateCopilotRoot({
+  scope,
+  repo,
+  env,
+  homeDirectory
+}) {
+  if (scope === "project") {
+    const repository = path.resolve(repo ?? "");
+    return {
+      root: path.join(repository, ".github"),
+      requiredDirectory: repository
+    };
+  }
+  const home = env.COPILOT_HOME || path.join(homeDirectory, ".copilot");
+  if (!path.isAbsolute(home)) {
+    throw Error("COPILOT_HOME must be an absolute path");
+  }
+  return { root: home };
+}
+
+// src/shared/util.ts
+import { createHash } from "node:crypto";
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function compareText(left, right) {
+  const leftPoints = Array.from(left, (char) => char.codePointAt(0));
+  const rightPoints = Array.from(
+    right,
+    (char) => char.codePointAt(0)
+  );
+  const length = Math.min(leftPoints.length, rightPoints.length);
+  for (let index = 0; index < length; index++) {
+    if (leftPoints[index] < rightPoints[index]) return -1;
+    if (leftPoints[index] > rightPoints[index]) return 1;
+  }
+  return leftPoints.length - rightPoints.length;
+}
+function errorCode(error) {
+  if (!isRecord(error)) return void 0;
+  const { code } = error;
+  return typeof code === "string" ? code : void 0;
+}
+
+// src/adapters/copilot/compatibility.ts
+function compatibility(reports, component, feature, state, phase, {
+  required = false,
+  acknowledgement = "not-required",
+  detail
+}) {
+  reports.push({
+    component: { ...component },
+    feature,
+    state,
+    phase,
+    required,
+    acknowledgement,
+    detail
+  });
+}
+function copilotCompatibility(ir) {
+  const reports = [];
+  for (const agent of ir.agents) {
+    const component = { kind: "agent", id: agent.id };
+    compatibility(
+      reports,
+      component,
+      "agent-definition",
+      "translated",
+      "render",
+      { required: true, detail: "Native Copilot agent metadata and body." }
+    );
+    compatibility(reports, component, "tool-policy", "translated", "render", {
+      required: true,
+      detail: agent.tools.mode === "inherit" ? "No tool restriction is emitted for inherited tools." : "Neutral capabilities are translated to Copilot tool aliases."
+    });
+    compatibility(
+      reports,
+      component,
+      "invocation-policy",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "Automatic and explicit invocation flags are translated."
+      }
+    );
+    compatibility(
+      reports,
+      component,
+      "instruction-inheritance",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "Inherited instructions are represented by Copilot metadata."
+      }
+    );
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Copilot discovery."
+    });
+    compatibility(reports, component, "invocation", "unverified", "activate", {
+      detail: "Automatic model selection remains runtime-dependent."
+    });
+    compatibility(
+      reports,
+      component,
+      "tool-enforcement",
+      "unverified",
+      "enforce",
+      { detail: "Native tool metadata is not a security sandbox." }
+    );
+  }
+  for (const standard of ir.standards) {
+    const component = { kind: "standard", id: standard.id };
+    compatibility(
+      reports,
+      component,
+      "standard-definition",
+      "native",
+      "render",
+      { required: true, detail: "Authored standard body is preserved." }
+    );
+    compatibility(
+      reports,
+      component,
+      "path-activation",
+      standard.activation.kind === "global" ? "native" : "translated",
+      "render",
+      {
+        required: true,
+        detail: standard.activation.kind === "global" ? "Global activation omits native path metadata." : "Canonical globs are emitted as ordered Copilot applyTo metadata."
+      }
+    );
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Copilot instruction discovery."
+    });
+    compatibility(reports, component, "activation", "unverified", "activate", {
+      detail: "Path applicability and actual prompt loading require runtime checks."
+    });
+  }
+  for (const skill of ir.skills) {
+    const component = { kind: "skill", id: skill.name };
+    compatibility(reports, component, "skill-definition", "native", "render", {
+      required: true,
+      detail: "Skill principal and resources are copied byte-for-byte."
+    });
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Copilot skill discovery."
+    });
+    compatibility(reports, component, "selection", "unverified", "activate", {
+      detail: "Skill selection remains model- and context-dependent."
+    });
+  }
+  return reports;
+}
+function copilotCoverage(ir) {
+  return copilotCompatibility(ir).map((report) => ({
+    component: { ...report.component },
+    feature: report.feature,
+    phase: report.phase,
+    required: report.required,
+    acknowledgement: report.acknowledgement
+  })).reduce((coverage, entry) => {
+    const found = coverage.find(
+      (item) => item.component.kind === entry.component.kind && item.component.id === entry.component.id
+    );
+    if (found) {
+      found.features.push({
+        feature: entry.feature,
+        phase: entry.phase,
+        required: entry.required,
+        acknowledgement: entry.acknowledgement
+      });
+    } else {
+      coverage.push({
+        component: entry.component,
+        features: [
+          {
+            feature: entry.feature,
+            phase: entry.phase,
+            required: entry.required,
+            acknowledgement: entry.acknowledgement
+          }
+        ]
+      });
+    }
+    return coverage;
+  }, []);
+}
+function copilotActivationRequirements(ir) {
+  return [
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "discovery",
+      detail: "Start a fresh Copilot session and inspect /agent discovery."
+    })),
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "activation",
+      detail: "Explicit selection or model-driven delegation is required; invocation is not guaranteed."
+    })),
+    ...ir.standards.map((standard) => ({
+      component: { kind: "standard", id: standard.id },
+      requirement: "activation",
+      detail: standard.activation.kind === "global" ? "A fresh session must discover the global standard." : "A file must match the emitted applyTo metadata in the harness."
+    })),
+    ...ir.skills.map((skill) => ({
+      component: { kind: "skill", id: skill.name },
+      requirement: "activation",
+      detail: "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    }))
+  ];
+}
+
+// src/adapters/copilot/native.ts
+function yamlPlain(value) {
+  if (/^[A-Za-z0-9][A-Za-z0-9 ._/@;,-]*$/.test(value) && !value.includes(": ")) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+function renderCopilotAgent(agent) {
+  const tools = agent.tools;
+  const metadata = ["---", `name: ${yamlPlain(agent.name)}`];
+  metadata.push(`description: ${yamlPlain(agent.description)}`);
+  if (tools.mode === "allowlist") {
+    const nativeTools = tools.capabilities.map((capability) => {
+      if (capability === "delegate") return "agent";
+      return capability;
+    });
+    metadata.push(`tools: [${nativeTools.join(", ")}]`);
+  }
+  if (!agent.invocation.explicit) {
+    metadata.push("user-invocable: false");
+  }
+  metadata.push(`strict-tools-list: ${tools.mode === "allowlist"}`);
+  metadata.push(`include-custom-instructions: ${agent.instructions.inherit}`);
+  metadata.push(`disable-model-invocation: ${!agent.invocation.automatic}`);
+  metadata.push("---");
+  return Buffer.concat([
+    Buffer.from(`${metadata.join("\n")}
+`, "utf8"),
+    agent.body
+  ]);
+}
+function renderCopilotStandard(standard) {
+  if (standard.activation.kind === "global") {
+    return Buffer.from(standard.body);
+  }
+  const patterns = standard.activation.patterns;
+  const metadata = `---
+applyTo: ${JSON.stringify(patterns.join(","))}
+---
+`;
+  return Buffer.concat([Buffer.from(metadata, "utf8"), standard.body]);
+}
+function addRenderedFile(files, name, bytes) {
+  if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
+  files.set(name, Buffer.from(bytes));
+}
+
+// src/adapters/copilot/index.ts
+var COPILOT_ALLOWED_PATHS = ["agents/", "skills/", "instructions/"];
+function renderCopilot(ir, context = {}) {
+  if (!isRecord(ir) || ir.version !== 1) {
+    throw Error("Copilot adapter requires ToolkitIR v1");
+  }
+  const files = /* @__PURE__ */ new Map();
+  const resources = /* @__PURE__ */ new Set();
+  for (const agent of ir.agents) {
+    addRenderedFile(
+      files,
+      `agents/${agent.id}.agent.md`,
+      renderCopilotAgent(agent)
+    );
+    for (const resource of agent.resources) {
+      addRenderedFile(
+        files,
+        `agents/${agent.id}/${resource.path}`,
+        resource.bytes
+      );
+      resources.add(`agents/${agent.id}/${resource.path}`);
+    }
+  }
+  for (const standard of ir.standards) {
+    const prefix = standard.category === void 0 ? "instructions" : `instructions/${standard.category}`;
+    addRenderedFile(
+      files,
+      `${prefix}/${standard.id}.instructions.md`,
+      renderCopilotStandard(standard)
+    );
+    for (const resource of standard.resources) {
+      addRenderedFile(
+        files,
+        `${prefix}/${standard.id}/${resource.path}`,
+        resource.bytes
+      );
+      resources.add(`${prefix}/${standard.id}/${resource.path}`);
+    }
+  }
+  for (const skill of ir.skills) {
+    const root = `skills/${skill.name}`;
+    addRenderedFile(files, `${root}/SKILL.md`, skill.principal);
+    for (const resource of skill.resources) {
+      addRenderedFile(files, `${root}/${resource.path}`, resource.bytes);
+      resources.add(`${root}/${resource.path}`);
+    }
+  }
+  const compatibility2 = copilotCompatibility(ir);
+  const targets = [
+    {
+      id: context.targetId ?? "copilot",
+      root: context.root ?? ".",
+      allowedPaths: [...context.allowedPaths ?? COPILOT_ALLOWED_PATHS],
+      files,
+      resources,
+      protectedPaths: [...context.protectedPaths ?? []]
+    }
+  ];
+  return {
+    harness: "copilot",
+    targets,
+    coverage: copilotCoverage(ir),
+    activationRequirements: copilotActivationRequirements(ir),
+    compatibility: compatibility2,
+    files,
+    diagnostics: []
+  };
+}
+var copilotAdapter = {
+  id: "copilot",
+  allowedPaths: COPILOT_ALLOWED_PATHS,
+  locateRoot: locateCopilotRoot,
+  render: renderCopilot
+};
+
+// src/adapters/index.ts
+var ADAPTERS = /* @__PURE__ */ new Map([
+  [copilotAdapter.id, copilotAdapter]
+]);
+function resolveAdapter(harness = "copilot") {
+  const adapter = ADAPTERS.get(harness);
+  if (!adapter) {
+    throw Error(
+      `Unsupported harness "${harness}"; Stage 02 implements only copilot (claude-code and codex remain Stage 03/04 work)`
+    );
+  }
+  return adapter;
+}
+function render(ir, context = {}) {
+  return resolveAdapter(context.harness).render(ir, context);
+}
+function emptyRenderResult(harness, root) {
+  const adapter = resolveAdapter(harness);
+  return {
+    harness: adapter.id,
+    targets: [
+      {
+        id: adapter.id,
+        root,
+        allowedPaths: [...adapter.allowedPaths],
+        files: /* @__PURE__ */ new Map(),
+        resources: /* @__PURE__ */ new Set(),
+        protectedPaths: []
+      }
+    ],
+    coverage: [],
+    activationRequirements: [],
+    compatibility: []
+  };
+}
+
+// src/source/local.ts
+import { readdir, readFile } from "node:fs/promises";
+import path2 from "node:path";
+
+// src/shared/fs.ts
+import { lstat } from "node:fs/promises";
+async function statOrNull(location) {
+  try {
+    return await lstat(location);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+}
+
+// src/compiler/constants.ts
+var CANONICAL_ROOTS = ["agents", "standards", "skills"];
+function wantedSource(name) {
+  return CANONICAL_ROOTS.includes(name.split("/")[0]);
+}
+var COMPONENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var CAPABILITIES = /* @__PURE__ */ new Set([
   "read",
   "search",
   "edit",
   "execute",
   "delegate",
-  "web",
+  "web"
 ]);
-const SKILL_METADATA_KEYS = new Set([
+var SKILL_METADATA_KEYS = /* @__PURE__ */ new Set([
   "name",
   "description",
   "license",
   "compatibility",
   "metadata",
-  "allowed-tools",
+  "allowed-tools"
 ]);
 
-/**
- * @typedef {{ path: string, bytes: Buffer, sha256: string }} ToolkitResource
- * @typedef {{ path: string, sha256: string }} ToolkitProvenance
- * @typedef {{
- *   id: string,
- *   name: string,
- *   description: string,
- *   invocation: { automatic: boolean, explicit: boolean },
- *   tools: { mode: "inherit" } | { mode: "allowlist", capabilities: string[] },
- *   instructions: { inherit: boolean },
- *   body: Buffer,
- *   resources: ToolkitResource[],
- *   source: ToolkitProvenance
- * }} ToolkitAgent
- * @typedef {{
- *   id: string,
- *   category: string | undefined,
- *   activation:
- *     | { kind: "global" }
- *     | { kind: "paths", patterns: string[] },
- *   body: Buffer,
- *   resources: ToolkitResource[],
- *   source: ToolkitProvenance
- * }} ToolkitStandard
- * @typedef {{
- *   name: string,
- *   description: string,
- *   metadata: Record<string, unknown>,
- *   principal: Buffer,
- *   body: Buffer,
- *   resources: ToolkitResource[],
- *   source: ToolkitProvenance
- * }} ToolkitSkill
- * @typedef {{
- *   version: 1,
- *   source: { revision: string },
- *   agents: ToolkitAgent[],
- *   standards: ToolkitStandard[],
- *   skills: ToolkitSkill[]
- * }} ToolkitIR
- */
-
-const help = `Usage:
-  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--dry-run]
-  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run]
-  node install.mjs status|verify|uninstall --scope user|project [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
-
-A complete local checkout is used when present; otherwise files are fetched from
-BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-Private repositories are not supported.`;
-
-function parseArgs(argv) {
-  const [command, ...args] = argv;
-
-  if (command === "help" || command === "--help" || !command) {
-    return { command: "help" };
+// src/source/local.ts
+async function readLocalTree(directory, prefix = "") {
+  const info = await statOrNull(directory);
+  if (!info?.isDirectory() || info.isSymbolicLink()) {
+    throw Error(`Missing or unsafe source directory: ${directory}`);
   }
-
-  if (!["install", "status", "verify", "uninstall"].includes(command)) {
-    throw Error(help);
-  }
-
-  const options = { command, dryRun: false };
-
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-
-    if (arg === "--dry-run") {
-      options.dryRun = true;
-    } else if (["--scope", "--repo", "--github", "--ref"].includes(arg)) {
-      const value = args[++i];
-
-      if (!value || value.startsWith("--")) {
-        throw Error(`Missing value for ${arg}`);
+  const results = /* @__PURE__ */ new Map();
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.name === ".DS_Store" || entry.name.startsWith("._")) {
+      continue;
+    }
+    const name = path2.posix.join(prefix, entry.name);
+    const file = path2.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      for (const [key, bytes] of await readLocalTree(file, name)) {
+        results.set(key, bytes);
       }
-
-      const key = arg === "--ref" ? "ref" : arg.slice(2);
-
-      if (options[key] !== undefined) {
-        throw Error(`Duplicate argument: ${arg}`);
-      }
-
-      options[key] = value;
+    } else if (entry.isFile()) {
+      results.set(name, await readFile(file));
     } else {
-      throw Error(`Unknown argument: ${arg}`);
+      throw Error(`Unsupported source entry: ${file}`);
     }
   }
-
-  if (!["user", "project"].includes(options.scope)) {
-    throw Error("--scope must be user or project");
-  }
-
-  if (options.scope === "project" && !options.repo) {
-    throw Error("--repo is required for project scope");
-  }
-
-  if (options.repo && !path.isAbsolute(options.repo)) {
-    throw Error("--repo must be an absolute path");
-  }
-
-  if (options.scope === "user" && options.repo) {
-    throw Error("--repo only applies to project scope");
-  }
-
-  if (options.dryRun && !["install", "uninstall"].includes(command)) {
-    throw Error("--dry-run only applies to install/uninstall");
-  }
-
-  if (options.command !== "install" && (options.github || options.ref)) {
-    throw Error("--github and --ref only apply to install");
-  }
-
-  if (options.github) {
-    const [owner, repository] = options.github.split("/");
-
-    if (
-      !/^[A-Za-z0-9-]+$/.test(owner ?? "") ||
-      !/^[A-Za-z0-9_.-]+$/.test(repository ?? "") ||
-      repository === "." ||
-      repository === ".."
-    ) {
-      throw Error("--github must be OWNER/REPO");
+  return results;
+}
+async function hasLocalSources(sourceRoot) {
+  const sources = await Promise.all(
+    CANONICAL_ROOTS.map((name) => statOrNull(path2.join(sourceRoot, name)))
+  );
+  return sources.every(
+    (info) => info?.isDirectory() === true && !info.isSymbolicLink()
+  );
+}
+async function readCanonicalTree(directory) {
+  const files = /* @__PURE__ */ new Map();
+  for (const root of CANONICAL_ROOTS) {
+    for (const [name, bytes] of await readLocalTree(
+      path2.join(directory, root),
+      root
+    )) {
+      files.set(name, bytes);
     }
   }
-
-  if (
-    options.ref &&
-    (!/^[\w./-]+$/.test(options.ref) || options.ref.includes(".."))
-  ) {
-    throw Error("Invalid Git ref");
-  }
-
-  return options;
+  return files;
+}
+async function localSource(sourceRoot) {
+  return { files: await readCanonicalTree(sourceRoot), revision: "local" };
 }
 
-async function statOrNull(location) {
+// src/source/remote.ts
+import { gunzipSync } from "node:zlib";
+
+// src/compiler/validate.ts
+function validateComponentId(id, location) {
+  if (typeof id !== "string" || !COMPONENT_ID.test(id)) {
+    throw Error(`Invalid component ID: ${location}`);
+  }
+  return id;
+}
+function validateRelativeResource(path10, location) {
+  if (typeof path10 !== "string" || !path10 || path10.includes("\\") || path10.includes("\0") || path10.startsWith("/") || path10.split("/").some(
+    (part) => !part || part === "." || part === ".." || part.includes(":")
+  )) {
+    throw Error(`Unsafe component resource: ${location}/${path10}`);
+  }
+  return path10;
+}
+
+// src/source/archive.ts
+function tarText(block, start, length) {
+  return block.toString("utf8", start, start + length).split("\0", 1)[0] ?? "";
+}
+function paxFields(data) {
+  const fields = {};
+  for (let at = 0; at < data.length; ) {
+    const space = data.indexOf(32, at);
+    const length = Number(data.toString("ascii", at, space));
+    if (space < at || !Number.isSafeInteger(length) || length < 5 || at + length > data.length) {
+      throw Error("Invalid PAX archive entry");
+    }
+    const record = data.toString("utf8", space + 1, at + length - 1);
+    const equal = record.indexOf("=");
+    if (equal > 0) {
+      fields[record.slice(0, equal)] = record.slice(equal + 1);
+    }
+    at += length;
+  }
+  return fields;
+}
+function assertHeaderChecksum(header) {
+  const stored = tarText(header, 148, 8).trim();
+  if (!/^[0-7]+$/.test(stored)) throw Error("Invalid tar header checksum");
+  let sum = 0;
+  for (let index = 0; index < 512; index++) {
+    sum += index >= 148 && index < 156 ? 32 : header[index];
+  }
+  if (sum !== Number.parseInt(stored, 8)) {
+    throw Error("Tar header checksum mismatch");
+  }
+}
+function extractToolkitArchive(tar) {
+  const files = /* @__PURE__ */ new Map();
+  let extended = {};
+  let longName;
+  let foundEnd = false;
+  for (let at = 0; at + 512 <= tar.length; ) {
+    const header = tar.subarray(at, at + 512);
+    if (header.every((byte) => byte === 0)) {
+      const end2 = tar.subarray(at, at + 1024);
+      if (end2.length < 1024 || !end2.every((byte) => byte === 0)) {
+        throw Error("Truncated GitHub archive end marker");
+      }
+      foundEnd = true;
+      break;
+    }
+    assertHeaderChecksum(header);
+    const rawSize = tarText(header, 124, 12).trim();
+    if (!/^[0-7]+$/.test(rawSize)) {
+      throw Error("Invalid tar file size");
+    }
+    const size = Number.parseInt(rawSize, 8);
+    if (!Number.isSafeInteger(size)) {
+      throw Error("Archive file too large");
+    }
+    const start = at + 512;
+    const end = start + size;
+    if (end > tar.length) {
+      throw Error("Truncated GitHub archive");
+    }
+    const type = String.fromCharCode(header[156]);
+    const data = tar.subarray(start, end);
+    const prefix = tarText(header, 345, 155);
+    const originalName = `${prefix ? `${prefix}/` : ""}${tarText(header, 0, 100)}`;
+    if (type === "x") {
+      extended = paxFields(data);
+    } else if (type === "L") {
+      longName = data.toString("utf8").replace(/\0.*$/s, "").trimEnd();
+    } else {
+      const archivedName = extended.path ?? longName ?? originalName;
+      extended = {};
+      longName = void 0;
+      if (type === "0" || type === "\0") {
+        const separator = archivedName.indexOf("/");
+        if (separator < 0) {
+          throw Error("Unexpected GitHub archive layout");
+        }
+        const relative = archivedName.slice(separator + 1);
+        if (wantedSource(relative)) {
+          validateRelativeResource(relative, "archive");
+          if (files.has(relative)) {
+            throw Error(`Duplicate archive file: ${relative}`);
+          }
+          files.set(relative, Buffer.from(data));
+        }
+      } else if (type !== "5") {
+        const separator = archivedName.indexOf("/");
+        const relative = separator < 0 ? "" : archivedName.slice(separator + 1);
+        if (wantedSource(relative)) {
+          throw Error(`Unsupported canonical archive entry: ${relative}`);
+        }
+      }
+    }
+    at = start + Math.ceil(size / 512) * 512;
+  }
+  if (!foundEnd) throw Error("Missing GitHub archive end marker");
+  return files;
+}
+
+// src/source/remote.ts
+var MAX_COMPRESSED_BYTES = 20 * 1024 * 1024;
+var MAX_TAR_BYTES = 100 * 1024 * 1024;
+var REMOTE_TIMEOUT_MS = 3e4;
+function archiveRefs(ref) {
+  return /^[0-9a-f]{40}$/.test(ref) || ref.startsWith("refs/") ? [ref] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
+}
+async function fetchArchive(repo, ref, fetchImpl, signal) {
+  let response;
+  for (const candidate of archiveRefs(ref)) {
+    const archiveRef = candidate.split("/").map(encodeURIComponent).join("/");
+    const url = `https://github.com/${repo}/archive/${archiveRef}.tar.gz`;
+    response = await fetchImpl(url, { signal });
+    if (response.ok || response.status !== 404) break;
+  }
+  if (!response?.ok) {
+    throw Error(`GitHub archive HTTP ${response?.status}`);
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body) {
+    total += chunk.byteLength;
+    if (total > MAX_COMPRESSED_BYTES) {
+      throw Error("Compressed archive exceeds 20 MB");
+    }
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+function unpackGithubArchive(compressed) {
+  return extractToolkitArchive(
+    gunzipSync(compressed, { maxOutputLength: MAX_TAR_BYTES })
+  );
+}
+async function remoteSource(repo, ref, fetchImpl = globalThis.fetch, timeoutMs = REMOTE_TIMEOUT_MS) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(Error(`Remote archive request timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+  });
+  let compressed;
   try {
-    return await lstat(location);
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
+    compressed = await Promise.race([
+      fetchArchive(repo, ref, fetchImpl, controller.signal),
+      deadline
+    ]);
+  } finally {
+    if (timer !== void 0) clearTimeout(timer);
   }
+  return { files: unpackGithubArchive(compressed), revision: ref };
 }
 
-async function physicalDirectory(location) {
-  let cursor = path.resolve(location);
-  const missing = [];
-
-  while (true) {
-    try {
-      const resolved = await realpath(cursor);
-
-      if (!(await lstat(resolved)).isDirectory()) {
-        throw Error(`Not a directory: ${cursor}`);
-      }
-
-      return path.join(resolved, ...missing.reverse());
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-
-      const entry = await statOrNull(cursor);
-
-      if (entry?.isSymbolicLink()) {
-        throw Error(`Broken directory symlink: ${cursor}`);
-      }
-
-      const parent = path.dirname(cursor);
-
-      if (parent === cursor) {
-        throw Error(`Cannot resolve directory: ${location}`);
-      }
-
-      missing.push(path.basename(cursor));
-      cursor = parent;
-    }
+// src/app/acquire.ts
+var DEFAULT_GITHUB = "BraddlesUnravels/agent-toolkit";
+var DEFAULT_REF = "main";
+async function acquireSource(options, {
+  sourceRoot,
+  fetchImpl
+}) {
+  const remote = Boolean(options.github || options.ref) || !await hasLocalSources(sourceRoot);
+  if (!remote) {
+    return { source: await localSource(sourceRoot), description: sourceRoot };
   }
+  const repository = options.github ?? DEFAULT_GITHUB;
+  const ref = options.ref ?? DEFAULT_REF;
+  const source = await remoteSource(repository, ref, fetchImpl);
+  return { source, description: `${repository}@${source.revision}` };
 }
 
-async function targetRoot(options) {
-  if (options.scope === "project") {
-    const repo = path.resolve(options.repo);
-
-    if (!(await statOrNull(repo))?.isDirectory()) {
-      throw Error(`Repository directory does not exist: ${repo}`);
-    }
-
-    return physicalDirectory(path.join(repo, ".github"));
-  }
-
-  const home = process.env.COPILOT_HOME || path.join(homedir(), ".copilot");
-
-  if (!path.isAbsolute(home)) {
-    throw Error("COPILOT_HOME must be an absolute path");
-  }
-
-  return physicalDirectory(home);
-}
-
-function managedPath(name) {
-  if (
-    typeof name !== "string" ||
-    !/^(agents|skills|instructions)\//.test(name) ||
-    name.includes("\\") ||
-    name.includes("\0") ||
-    name
-      .split("/")
-      .some(
-        (part) => !part || part === "." || part === ".." || part.includes(":"),
-      )
-  ) {
-    throw Error(`Unsafe file path: ${name}`);
-  }
-
-  return name;
-}
-
-async function destination(root, relative) {
-  if (relative !== MANIFEST) managedPath(relative);
-
-  const full = path.resolve(root, ...relative.split("/"));
-  let cursor = path.parse(full).root;
-
-  for (const part of path.relative(cursor, full).split(path.sep)) {
-    if (!part) continue;
-
-    cursor = path.join(cursor, part);
-
-    if ((await statOrNull(cursor))?.isSymbolicLink()) {
-      throw Error(`Symlink inside destination: ${cursor}`);
-    }
-  }
-
-  return full;
-}
-
-function sha256(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function compareText(left, right) {
-  const leftPoints = [...left].map((char) => char.codePointAt(0));
-  const rightPoints = [...right].map((char) => char.codePointAt(0));
-  const length = Math.min(leftPoints.length, rightPoints.length);
-
-  for (let index = 0; index < length; index++) {
-    if (leftPoints[index] < rightPoints[index]) return -1;
-    if (leftPoints[index] > rightPoints[index]) return 1;
-  }
-
-  return leftPoints.length - rightPoints.length;
-}
-
+// src/compiler/assert.ts
 function assertRecord(value, location) {
   if (!isRecord(value)) throw Error(`Expected object: ${location}`);
   return value;
 }
-
-function assertKeys(value, { required = [], optional = [] }, location) {
+function assertKeys(value, {
+  required = [],
+  optional = []
+}, location) {
   const record = assertRecord(value, location);
-  const known = new Set([...required, ...optional]);
-
+  const known = /* @__PURE__ */ new Set([...required, ...optional]);
   for (const key of required) {
     if (!Object.hasOwn(record, key)) {
       throw Error(`Missing metadata field ${key}: ${location}`);
     }
   }
-
   for (const key of Object.keys(record)) {
     if (!known.has(key)) {
       throw Error(`Unknown metadata field ${key}: ${location}`);
     }
   }
-
   return record;
 }
-
 function assertString(value, location, allowEmpty = false) {
-  if (typeof value !== "string" || (!allowEmpty && !value.trim())) {
+  if (typeof value !== "string" || !allowEmpty && !value.trim()) {
     throw Error(`Invalid string: ${location}`);
   }
-
   return value;
 }
-
 function assertBoolean(value, location) {
   if (typeof value !== "boolean") {
     throw Error(`Invalid boolean: ${location}`);
   }
-
   return value;
 }
 
+// src/compiler/yaml.ts
+function indentOf(text) {
+  return /^ */.exec(text)[0].length;
+}
 function splitYamlInline(value) {
   const result = [];
   let quote = null;
   let braces = 0;
   let brackets = 0;
   let start = 0;
-
   for (let index = 0; index < value.length; index++) {
     const char = value[index];
-
     if (quote) {
       if (char === quote && value[index - 1] !== "\\") quote = null;
       continue;
     }
-
     if (char === "'" || char === '"') {
       quote = char;
     } else if (char === "{") {
@@ -365,266 +732,184 @@ function splitYamlInline(value) {
       result.push(value.slice(start, index).trim());
       start = index + 1;
     }
-
     if (braces < 0 || brackets < 0) {
       throw Error("Unbalanced YAML collection");
     }
   }
-
   if (quote || braces !== 0 || brackets !== 0) {
     throw Error("Unbalanced YAML collection");
   }
-
   result.push(value.slice(start).trim());
   return result;
 }
-
 function parseYamlScalar(value, location) {
   const trimmed = value.trim();
-
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
   if (trimmed === "null" || trimmed === "Null" || trimmed === "NULL" || trimmed === "~") {
     return null;
   }
-
-  if (
-    /^[-+]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?$/.test(trimmed) &&
-    Number.isFinite(Number(trimmed))
-  ) {
+  if (/^[-+]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?$/.test(trimmed) && Number.isFinite(Number(trimmed))) {
     return Number(trimmed);
   }
-
   if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
     const body = trimmed.slice(1, -1).trim();
     if (!body) return [];
-    return splitYamlInline(body).map((item) =>
-      parseYamlScalar(item, `${location}[]`),
+    return splitYamlInline(body).map(
+      (item) => parseYamlScalar(item, `${location}[]`)
     );
   }
-
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     const body = trimmed.slice(1, -1).trim();
-    const result = Object.create(null);
-
+    const result = /* @__PURE__ */ Object.create(null);
     for (const part of body ? splitYamlInline(body) : []) {
       const match = /^([\w-]+):(?:\s*(.*))?$/.exec(part);
       if (!match) throw Error(`Invalid inline YAML object: ${location}`);
       if (Object.hasOwn(result, match[1])) {
         throw Error(`Duplicate metadata field ${match[1]}: ${location}`);
       }
-      result[match[1]] = parseYamlScalar(match[2] ?? "", location);
+      result[match[1]] = parseYamlScalar(match[2] || "", location);
     }
-
     return result;
   }
-
   if (trimmed.startsWith('"')) {
     if (!trimmed.endsWith('"') || trimmed.length < 2) {
       throw Error(`Invalid quoted YAML string: ${location}`);
     }
-
     try {
       return JSON.parse(trimmed);
     } catch {
       throw Error(`Invalid quoted YAML string: ${location}`);
     }
   }
-
   if (trimmed.startsWith("'")) {
     if (!trimmed.endsWith("'") || trimmed.length < 2) {
       throw Error(`Invalid quoted YAML string: ${location}`);
     }
     return trimmed.slice(1, -1).replaceAll("''", "'");
   }
-
   if (trimmed.endsWith('"') || trimmed.endsWith("'")) {
     throw Error(`Invalid quoted YAML string: ${location}`);
   }
-
-  if (
-    !trimmed ||
-    trimmed.startsWith("- ") ||
-    trimmed.includes("\0") ||
-    /^[>|!&*%@`]/.test(trimmed)
-  ) {
+  if (!trimmed || trimmed.startsWith("- ") || trimmed.includes("\0") || /^[>|!&*%@`]/.test(trimmed)) {
     throw Error(`Unsupported YAML value: ${location}`);
   }
-
   return trimmed;
 }
-
 function parseMetadataYaml(source, location) {
-  const lines = source
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((text, index) => ({ text, index }))
-    .filter(({ text }) => {
-      const trimmed = text.trim();
-      return trimmed && !trimmed.startsWith("#");
-    });
-
+  const lines = source.replace(/\r\n/g, "\n").split("\n").map((text, index) => ({ text, index })).filter(({ text }) => {
+    const trimmed = text.trim();
+    return trimmed && !trimmed.startsWith("#");
+  });
   function parseBlock(at, indent) {
-    if (at >= lines.length) return [undefined, at];
-
+    if (at >= lines.length) return [void 0, at];
     const first = lines[at];
-    const firstIndent = first.text.match(/^ */)[0].length;
-
+    const firstIndent = indentOf(first.text);
     if (firstIndent !== indent) {
-      throw Error(`Invalid YAML indentation at line ${first.index + 1}: ${location}`);
+      throw Error(
+        `Invalid YAML indentation at line ${first.index + 1}: ${location}`
+      );
     }
-
     const sequence = first.text.slice(indent).startsWith("- ");
-
     if (sequence) {
       const values = [];
-
       while (at < lines.length) {
         const line = lines[at];
-        const currentIndent = line.text.match(/^ */)[0].length;
+        const currentIndent = indentOf(line.text);
         if (currentIndent < indent) break;
         if (currentIndent !== indent || !line.text.slice(indent).startsWith("- ")) {
-          throw Error(`Invalid YAML sequence at line ${line.index + 1}: ${location}`);
+          throw Error(
+            `Invalid YAML sequence at line ${line.index + 1}: ${location}`
+          );
         }
-
-        const value = line.text.slice(indent + 2).trim();
-        if (value) {
-          values.push(parseYamlScalar(value, `${location}:${line.index + 1}`));
+        const value2 = line.text.slice(indent + 2).trim();
+        if (value2) {
+          values.push(parseYamlScalar(value2, `${location}:${line.index + 1}`));
           at++;
         } else {
           const [child, next] = parseBlock(at + 1, indent + 2);
-          if (child === undefined) {
+          if (child === void 0) {
             throw Error(`Missing YAML sequence value: ${location}`);
           }
           values.push(child);
           at = next;
         }
       }
-
       return [values, at];
     }
-
-    const value = Object.create(null);
-
+    const value = /* @__PURE__ */ Object.create(null);
     while (at < lines.length) {
       const line = lines[at];
-      const currentIndent = line.text.match(/^ */)[0].length;
+      const currentIndent = indentOf(line.text);
       if (currentIndent < indent) break;
       if (currentIndent !== indent) {
-        throw Error(`Invalid YAML indentation at line ${line.index + 1}: ${location}`);
+        throw Error(
+          `Invalid YAML indentation at line ${line.index + 1}: ${location}`
+        );
       }
-
-      const pair = /^([\w-]+):(?:\s*(.*?))?\s*$/.exec(
-        line.text.slice(indent),
-      );
-
+      const pair = /^([\w-]+):(?:\s*(.*?))?\s*$/.exec(line.text.slice(indent));
       if (!pair) {
-        throw Error(`Invalid YAML mapping at line ${line.index + 1}: ${location}`);
+        throw Error(
+          `Invalid YAML mapping at line ${line.index + 1}: ${location}`
+        );
       }
-
       if (Object.hasOwn(value, pair[1])) {
         throw Error(`Duplicate metadata field ${pair[1]}: ${location}`);
       }
-
       if (pair[2]) {
         value[pair[1]] = parseYamlScalar(
           pair[2],
-          `${location}:${line.index + 1}`,
+          `${location}:${line.index + 1}`
         );
         at++;
         continue;
       }
-
       const [child, next] = parseBlock(at + 1, indent + 2);
-      if (child === undefined) {
+      if (child === void 0) {
         throw Error(`Missing YAML value for ${pair[1]}: ${location}`);
       }
       value[pair[1]] = child;
       at = next;
     }
-
     return [value, at];
   }
-
   if (!lines.length) throw Error(`Empty metadata: ${location}`);
-
   const [metadata, consumed] = parseBlock(0, 0);
   if (consumed !== lines.length) throw Error(`Invalid metadata: ${location}`);
   return assertRecord(metadata, location);
 }
 
+// src/compiler/markdown.ts
 function parseComponentMarkdown(bytes, location) {
-  if (
-    bytes.length >= 3 &&
-    bytes[0] === 0xef &&
-    bytes[1] === 0xbb &&
-    bytes[2] === 0xbf
-  ) {
+  if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) {
     throw Error(`BOM is not permitted in canonical frontmatter: ${location}`);
   }
-
   let text;
-
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw Error(`Invalid UTF-8: ${location}`);
   }
-
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-
   if (!match) {
     throw Error(`Frontmatter must start on line 1: ${location}`);
   }
-
   return {
     metadata: parseMetadataYaml(match[1], location),
     body: Buffer.from(
-      bytes.subarray(Buffer.byteLength(text.slice(0, match[0].length), "utf8")),
-    ),
+      bytes.subarray(Buffer.byteLength(text.slice(0, match[0].length), "utf8"))
+    )
   };
 }
 
-function validateComponentId(id, location) {
-  if (typeof id !== "string" || !COMPONENT_ID.test(id)) {
-    throw Error(`Invalid component ID: ${location}`);
-  }
-  return id;
-}
-
-function validateRelativeResource(path, location) {
-  if (
-    typeof path !== "string" ||
-    !path ||
-    path.includes("\\") ||
-    path.includes("\0") ||
-    path.startsWith("/") ||
-    path
-      .split("/")
-      .some((part) => !part || part === "." || part === ".." || part.includes(":"))
-  ) {
-    throw Error(`Unsafe component resource: ${location}/${path}`);
-  }
-
-  return path;
-}
-
+// src/compiler/glob.ts
 function validateGlob(pattern, location) {
-  if (
-    typeof pattern !== "string" ||
-    !pattern ||
-    pattern.includes("\\") ||
-    /[\x00-\x1f\x7f]/.test(pattern) ||
-    pattern.startsWith("/") ||
-    pattern.startsWith("./") ||
-    pattern.split("/").some((part) => part === "." || part === "..") ||
-    pattern.includes("//")
-  ) {
+  if (typeof pattern !== "string" || !pattern || pattern.includes("\\") || // Control characters are rejected deliberately.
+  // eslint-disable-next-line no-control-regex
+  /[\x00-\x1f\x7f]/.test(pattern) || pattern.startsWith("/") || pattern.startsWith("./") || pattern.split("/").some((part) => part === "." || part === "..") || pattern.includes("//")) {
     throw Error(`Invalid glob pattern at ${location}: ${String(pattern)}`);
   }
-
   const stack = [];
-
   for (const char of pattern) {
     if (char === "{" || char === "[") stack.push(char);
     if (char === "}" || char === "]") {
@@ -634,11 +919,9 @@ function validateGlob(pattern, location) {
       }
     }
   }
-
   if (stack.length || /{\s*}/.test(pattern) || /\[\s*\]/.test(pattern)) {
     throw Error(`Invalid glob pattern at ${location}: ${pattern}`);
   }
-
   try {
     for (const expanded of expandBraces(pattern)) {
       new RegExp(`^(?:${globExpression(expanded)})$`);
@@ -646,17 +929,13 @@ function validateGlob(pattern, location) {
   } catch {
     throw Error(`Invalid glob pattern at ${location}: ${pattern}`);
   }
-
   return pattern;
 }
-
 function expandBraces(pattern) {
   const open = pattern.indexOf("{");
   if (open < 0) return [pattern];
-
   let depth = 0;
   let close = -1;
-
   for (let index = open; index < pattern.length; index++) {
     if (pattern[index] === "{") depth++;
     if (pattern[index] === "}") {
@@ -667,28 +946,21 @@ function expandBraces(pattern) {
       }
     }
   }
-
   if (close < 0) return [pattern];
-
   const alternatives = splitYamlInline(pattern.slice(open + 1, close));
   if (!alternatives.length) return [pattern];
-
-  return alternatives.flatMap((alternative) =>
-    expandBraces(
-      `${pattern.slice(0, open)}${alternative}${pattern.slice(close + 1)}`,
-    ),
+  return alternatives.flatMap(
+    (alternative) => expandBraces(
+      `${pattern.slice(0, open)}${alternative}${pattern.slice(close + 1)}`
+    )
   );
 }
-
 function globExpression(pattern) {
   let expression = "";
-
   for (let index = 0; index < pattern.length; index++) {
     const char = pattern[index];
-
     if (char === "*" && pattern[index + 1] === "*") {
       while (pattern[index + 1] === "*") index++;
-
       if (pattern[index + 1] === "/") {
         expression += "(?:[^/]+/)*";
         index++;
@@ -705,25 +977,20 @@ function globExpression(pattern) {
         let content = pattern.slice(index + 1, close);
         const negated = content.startsWith("!");
         if (negated) content = content.slice(1);
-
         if (!content || content.includes("[")) {
           throw Error("Invalid glob character class");
         }
-
         for (let classIndex = 1; classIndex < content.length - 1; classIndex++) {
           if (content[classIndex] !== "-") continue;
-
           const rangeStart = content.codePointAt(classIndex - 1);
           const rangeEnd = content.codePointAt(classIndex + 1);
           if (rangeStart > rangeEnd) {
             throw Error("Invalid glob character range");
           }
         }
-
         if (content.startsWith("^")) {
           content = `\\${content}`;
         }
-
         expression += `[${negated ? "^" : ""}${content}]`;
         index = close;
       } else {
@@ -733,55 +1000,33 @@ function globExpression(pattern) {
       expression += char.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
     }
   }
-
   return `(?:${expression})`;
 }
-
-/**
- * Evaluate the canonical POSIX-style glob interpretation.
- *
- * @param {string} pattern
- * @param {string} candidate
- * @returns {boolean}
- */
-export function matchesToolkitGlob(pattern, candidate) {
+function matchesToolkitGlob(pattern, candidate) {
   validateGlob(pattern, "matchesToolkitGlob");
-
-  if (
-    typeof candidate !== "string" ||
-    !candidate ||
-    candidate.startsWith("/") ||
-    candidate.includes("\\") ||
-    candidate.split("/").includes("..")
-  ) {
+  if (typeof candidate !== "string" || !candidate || candidate.startsWith("/") || candidate.includes("\\") || candidate.split("/").includes("..")) {
     return false;
   }
-
   const expressions = expandBraces(pattern).map(globExpression);
   return new RegExp(`^(?:${expressions.join("|")})$`).test(candidate);
 }
 
+// src/compiler/metadata.ts
 function componentResources(entries, componentRoot, principal) {
-  return [...entries]
-    .filter(([path]) => path !== principal)
-    .map(([path, bytes]) => {
-      const resource = path.slice(`${componentRoot}/`.length);
-      validateRelativeResource(resource, componentRoot);
-
-      const basename = resource.split("/").at(-1);
-      if (["AGENT.md", "STANDARD.md", "SKILL.md"].includes(basename)) {
-        throw Error(`Unexpected nested principal: ${path}`);
-      }
-
-      return {
-        path: resource,
-        bytes: Buffer.from(bytes),
-        sha256: sha256(bytes),
-      };
-    })
-    .sort((left, right) => compareText(left.path, right.path));
+  return [...entries].filter(([path10]) => path10 !== principal).map(([path10, bytes]) => {
+    const resource = path10.slice(`${componentRoot}/`.length);
+    validateRelativeResource(resource, componentRoot);
+    const basename = resource.split("/").at(-1);
+    if (["AGENT.md", "STANDARD.md", "SKILL.md"].includes(basename ?? "")) {
+      throw Error(`Unexpected nested principal: ${path10}`);
+    }
+    return {
+      path: resource,
+      bytes: Buffer.from(bytes),
+      sha256: sha256(bytes)
+    };
+  }).sort((left, right) => compareText(left.path, right.path));
 }
-
 function agentMetadata(metadata, directory, location) {
   const fields = assertKeys(
     metadata,
@@ -792,43 +1037,39 @@ function agentMetadata(metadata, directory, location) {
         "description",
         "invocation",
         "tools",
-        "instructions",
-      ],
+        "instructions"
+      ]
     },
-    location,
+    location
   );
-
   const id = validateComponentId(fields.id, location);
   if (id !== directory) {
     throw Error(`Agent directory does not match metadata ID: ${location}`);
   }
-
   const invocation = assertKeys(
     fields.invocation,
     { required: ["automatic", "explicit"] },
-    `${location}.invocation`,
+    `${location}.invocation`
   );
   const tools = assertRecord(fields.tools, `${location}.tools`);
   const mode = tools.mode;
-
   if (mode === "inherit") {
     assertKeys(tools, { required: ["mode"] }, `${location}.tools`);
   } else if (mode === "allowlist") {
     assertKeys(
       tools,
       { required: ["mode", "capabilities"] },
-      `${location}.tools`,
+      `${location}.tools`
     );
-
     if (!Array.isArray(tools.capabilities) || !tools.capabilities.length) {
       throw Error(`Tool allowlist must not be empty: ${location}`);
     }
-
-    const duplicates = new Set();
-
+    const duplicates = /* @__PURE__ */ new Set();
     for (const capability of tools.capabilities) {
       if (!CAPABILITIES.has(capability)) {
-        throw Error(`Unknown tool capability ${String(capability)}: ${location}`);
+        throw Error(
+          `Unknown tool capability ${String(capability)}: ${location}`
+        );
       }
       if (duplicates.has(capability)) {
         throw Error(`Duplicate tool capability ${capability}: ${location}`);
@@ -838,13 +1079,11 @@ function agentMetadata(metadata, directory, location) {
   } else {
     throw Error(`Invalid tool mode ${String(mode)}: ${location}`);
   }
-
   const instructions = assertKeys(
     fields.instructions,
     { required: ["inherit"] },
-    `${location}.instructions`,
+    `${location}.instructions`
   );
-
   return {
     id,
     name: assertString(fields.name, `${location}.name`),
@@ -852,62 +1091,54 @@ function agentMetadata(metadata, directory, location) {
     invocation: {
       automatic: assertBoolean(
         invocation.automatic,
-        `${location}.invocation.automatic`,
+        `${location}.invocation.automatic`
       ),
       explicit: assertBoolean(
         invocation.explicit,
-        `${location}.invocation.explicit`,
-      ),
+        `${location}.invocation.explicit`
+      )
     },
-    tools:
-      mode === "inherit"
-        ? { mode: "inherit" }
-        : { mode: "allowlist", capabilities: [...tools.capabilities] },
+    tools: mode === "inherit" ? { mode: "inherit" } : {
+      mode: "allowlist",
+      capabilities: [...tools.capabilities]
+    },
     instructions: {
       inherit: assertBoolean(
         instructions.inherit,
-        `${location}.instructions.inherit`,
-      ),
-    },
+        `${location}.instructions.inherit`
+      )
+    }
   };
 }
-
 function standardMetadata(metadata, directory, location) {
   const fields = assertKeys(
     metadata,
     { required: ["id", "activation"], optional: ["category"] },
-    location,
+    location
   );
   const id = validateComponentId(fields.id, location);
-
   if (id !== directory) {
     throw Error(`Standard directory does not match metadata ID: ${location}`);
   }
-
-  if (fields.category !== undefined) {
+  if (fields.category !== void 0) {
     validateComponentId(
       assertString(fields.category, `${location}.category`),
-      `${location}.category`,
+      `${location}.category`
     );
   }
-
   const activation = assertRecord(fields.activation, `${location}.activation`);
-
   if (activation.kind === "global") {
     assertKeys(activation, { required: ["kind"] }, `${location}.activation`);
   } else if (activation.kind === "paths") {
     assertKeys(
       activation,
       { required: ["kind", "patterns"] },
-      `${location}.activation`,
+      `${location}.activation`
     );
-
     if (!Array.isArray(activation.patterns) || !activation.patterns.length) {
       throw Error(`Path activation requires patterns: ${location}`);
     }
-
-    const seen = new Set();
-
+    const seen = /* @__PURE__ */ new Set();
     for (const pattern of activation.patterns) {
       validateGlob(pattern, location);
       if (seen.has(pattern)) {
@@ -918,168 +1149,141 @@ function standardMetadata(metadata, directory, location) {
   } else {
     throw Error(`Invalid activation kind: ${location}`);
   }
-
   return {
     id,
-    category:
-      fields.category === undefined ? undefined : String(fields.category),
-    activation:
-      activation.kind === "global"
-        ? { kind: "global" }
-        : { kind: "paths", patterns: [...activation.patterns] },
+    category: fields.category === void 0 ? void 0 : fields.category,
+    activation: activation.kind === "global" ? { kind: "global" } : { kind: "paths", patterns: [...activation.patterns] }
   };
 }
-
 function skillMetadata(metadata, directory, location) {
   const fields = assertKeys(
     metadata,
     {
       required: ["name", "description"],
       optional: [...SKILL_METADATA_KEYS].filter(
-        (key) => key !== "name" && key !== "description",
-      ),
+        (key) => key !== "name" && key !== "description"
+      )
     },
-    location,
+    location
   );
-
   const name = validateComponentId(fields.name, `${location}.name`);
   if (name !== directory) {
     throw Error(`Skill directory does not match metadata name: ${location}`);
   }
-
   const description = assertString(
     fields.description,
-    `${location}.description`,
+    `${location}.description`
   );
-
   for (const key of ["license", "compatibility", "allowed-tools"]) {
-    if (fields[key] !== undefined) {
+    if (fields[key] !== void 0) {
       assertString(fields[key], `${location}.${key}`);
     }
   }
-
-  if (fields.metadata !== undefined) {
+  if (fields.metadata !== void 0) {
     const custom = assertRecord(fields.metadata, `${location}.metadata`);
     for (const [key, value] of Object.entries(custom)) {
       assertString(key, `${location}.metadata key`, false);
       assertString(value, `${location}.metadata.${key}`, true);
     }
   }
-
   return {
     name,
     description,
-    metadata: { ...fields },
+    metadata: { ...fields }
   };
 }
 
+// src/compiler/compile.ts
 function groupedComponents(files, root) {
-  const grouped = new Map();
-
+  const grouped = /* @__PURE__ */ new Map();
   for (const [name, bytes] of files) {
     if (!name.startsWith(`${root}/`)) continue;
-
     const parts = name.split("/");
     if (parts.length < 3) {
       throw Error(`Unexpected file in ${root}: ${name}`);
     }
-
     const directory = validateComponentId(parts[1], name);
     const key = `${root}/${directory}`;
-
     if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push([name, bytes]);
+    grouped.get(key)?.push([name, bytes]);
   }
-
   return [...grouped].sort(([left], [right]) => compareText(left, right));
 }
-
 function requirePrincipal(entries, principal) {
   if (!entries.some(([name]) => name === principal)) {
     throw Error(`Missing principal file: ${principal}`);
   }
 }
-
-/**
- * Compile canonical component files into the adapter-neutral Toolkit IR.
- *
- * @param {Map<string, Buffer>} files
- * @param {{ revision?: string, expectedCounts?: { agents: number, standards: number, skills: number } }} [options]
- * @returns {ToolkitIR}
- */
-export function compileToolkit(files, options = {}) {
-  if (!(files instanceof Map)) throw TypeError("Toolkit source files must be a Map");
-
-  const roots = new Set(["agents", "standards", "skills"]);
-
+function compileToolkit(files, options = {}) {
+  if (!(files instanceof Map))
+    throw TypeError("Toolkit source files must be a Map");
+  const roots = new Set(CANONICAL_ROOTS);
   for (const [name, bytes] of files) {
     validateRelativeResource(name, "source");
-    if (!Buffer.isBuffer(bytes)) throw Error(`Source value is not bytes: ${name}`);
+    if (!Buffer.isBuffer(bytes))
+      throw Error(`Source value is not bytes: ${name}`);
     if (!roots.has(name.split("/")[0])) {
       throw Error(`Non-canonical source file: ${name}`);
     }
   }
-
   const agents = groupedComponents(files, "agents").map(([root, entries]) => {
     const directory = root.split("/")[1];
     const principal = `${root}/AGENT.md`;
     requirePrincipal(entries, principal);
+    const principalBytes = files.get(principal);
     const { metadata, body } = parseComponentMarkdown(
-      files.get(principal),
-      principal,
+      principalBytes,
+      principal
     );
     const parsed = agentMetadata(metadata, directory, principal);
-
     return {
       ...parsed,
       body,
       resources: componentResources(entries, root, principal),
-      source: { path: principal, sha256: sha256(files.get(principal)) },
+      source: { path: principal, sha256: sha256(principalBytes) }
     };
   });
-
   const standards = groupedComponents(files, "standards").map(
     ([root, entries]) => {
       const directory = root.split("/")[1];
       const principal = `${root}/STANDARD.md`;
       requirePrincipal(entries, principal);
+      const principalBytes = files.get(principal);
       const { metadata, body } = parseComponentMarkdown(
-        files.get(principal),
-        principal,
+        principalBytes,
+        principal
       );
       const parsed = standardMetadata(metadata, directory, principal);
-
       return {
         ...parsed,
         body,
         resources: componentResources(entries, root, principal),
-        source: { path: principal, sha256: sha256(files.get(principal)) },
+        source: { path: principal, sha256: sha256(principalBytes) }
       };
-    },
+    }
   );
-
   const skills = groupedComponents(files, "skills").map(([root, entries]) => {
     const directory = root.split("/")[1];
     const principal = `${root}/SKILL.md`;
     requirePrincipal(entries, principal);
     const principalBytes = files.get(principal);
-    const { metadata, body } = parseComponentMarkdown(principalBytes, principal);
+    const { metadata, body } = parseComponentMarkdown(
+      principalBytes,
+      principal
+    );
     const parsed = skillMetadata(metadata, directory, principal);
-
     return {
       ...parsed,
       principal: Buffer.from(principalBytes),
       body,
       resources: componentResources(entries, root, principal),
-      source: { path: principal, sha256: sha256(principalBytes) },
+      source: { path: principal, sha256: sha256(principalBytes) }
     };
   });
-
   for (const collection of [agents, standards, skills]) {
-    const identities = new Set();
-
+    const identities = /* @__PURE__ */ new Set();
     for (const component of collection) {
-      const identity = component.id ?? component.name;
+      const identity = "id" in component ? component.id : component.name;
       const folded = identity.toLowerCase();
       if (identities.has(folded)) {
         throw Error(`Duplicate or case-colliding component ID: ${identity}`);
@@ -1087,491 +1291,343 @@ export function compileToolkit(files, options = {}) {
       identities.add(folded);
     }
   }
-
   if (!agents.length || !standards.length || !skills.length) {
     throw Error("Toolkit requires agents, standards and skills");
   }
-
-  if (options.expectedCounts) {
-    const actual = {
-      agents: agents.length,
-      standards: standards.length,
-      skills: skills.length,
-    };
-
-    for (const [kind, expected] of Object.entries(options.expectedCounts)) {
-      if (actual[kind] !== expected) {
-        throw Error(
-          `Expected ${expected} ${kind}, found ${actual[kind]} in canonical source`,
-        );
-      }
-    }
-  }
-
   return {
     version: 1,
     source: { revision: options.revision ?? "local" },
     agents,
     standards,
-    skills,
+    skills
   };
 }
 
-function wantedSource(name) {
-  return ["agents", "standards", "skills"].includes(name.split("/")[0]);
-}
-
-async function readLocalTree(directory, prefix = "") {
-  const info = await statOrNull(directory);
-
-  if (!info?.isDirectory() || info.isSymbolicLink()) {
-    throw Error(`Missing or unsafe source directory: ${directory}`);
-  }
-
-  const results = new Map();
-
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.name === ".DS_Store" || entry.name.startsWith("._")) {
-      continue;
-    }
-
-    const name = path.posix.join(prefix, entry.name);
-    const file = path.join(directory, entry.name);
-
-    if (entry.isDirectory()) {
-      for (const [key, bytes] of await readLocalTree(file, name)) {
-        results.set(key, bytes);
-      }
-    } else if (entry.isFile()) {
-      results.set(name, await readFile(file));
-    } else {
-      throw Error(`Unsupported source entry: ${file}`);
-    }
-  }
-
-  return results;
-}
-
-async function hasLocalSources() {
-  const sources = await Promise.all(
-    ["agents", "standards", "skills"].map((name) =>
-      statOrNull(path.join(SOURCE, name)),
-    ),
-  );
-
-  return sources.every((info) => info?.isDirectory() && !info.isSymbolicLink());
-}
-
-async function localSource() {
-  const files = new Map();
-
-  for (const dir of ["agents", "standards", "skills"]) {
-    for (const [name, bytes] of await readLocalTree(
-      path.join(SOURCE, dir),
-      dir,
-    )) {
-      if (wantedSource(name)) {
-        files.set(name, bytes);
-      }
-    }
-  }
-
-  return { files, revision: "local" };
-}
-
-/**
- * Read and compile a local canonical toolkit tree.
- *
- * @param {string} directory
- * @param {{ revision?: string, expectedCounts?: { agents: number, standards: number, skills: number } }} [options]
- * @returns {Promise<ToolkitIR>}
- */
-export async function compileToolkitDirectory(directory, options = {}) {
-  const files = new Map();
-
-  for (const root of ["agents", "standards", "skills"]) {
-    for (const [name, bytes] of await readLocalTree(
-      path.join(directory, root),
-      root,
-    )) {
-      files.set(name, bytes);
-    }
-  }
-
-  return compileToolkit(files, options);
-}
-
-
-function tarText(block, start, length) {
-  return block.toString("utf8", start, start + length).split("\0", 1)[0];
-}
-
-function paxFields(data) {
-  const fields = {};
-
-  for (let at = 0; at < data.length; ) {
-    const space = data.indexOf(32, at);
-    const length = Number(data.toString("ascii", at, space));
-
-    if (
-      space < at ||
-      !Number.isSafeInteger(length) ||
-      length < 5 ||
-      at + length > data.length
-    ) {
-      throw Error("Invalid PAX archive entry");
-    }
-
-    const record = data.toString("utf8", space + 1, at + length - 1);
-    const equal = record.indexOf("=");
-
-    if (equal > 0) {
-      fields[record.slice(0, equal)] = record.slice(equal + 1);
-    }
-
-    at += length;
-  }
-
-  return fields;
-}
-
-export function extractToolkitArchive(tar) {
-  const files = new Map();
-  let extended = {};
-  let longName;
-
-  for (let at = 0; at + 512 <= tar.length; ) {
-    const header = tar.subarray(at, at + 512);
-    if (header.every((byte) => byte === 0)) break;
-
-    const rawSize = tarText(header, 124, 12).trim();
-
-    if (!/^[0-7]+$/.test(rawSize)) {
-      throw Error("Invalid tar file size");
-    }
-
-    const size = Number.parseInt(rawSize, 8);
-    if (!Number.isSafeInteger(size)) {
-      throw Error("Archive file too large");
-    }
-
-    const start = at + 512;
-    const end = start + size;
-
-    if (end > tar.length) {
-      throw Error("Truncated GitHub archive");
-    }
-
-    const type = String.fromCharCode(header[156]);
-    const data = tar.subarray(start, end);
-    const prefix = tarText(header, 345, 155);
-
-    const originalName = `${prefix ? `${prefix}/` : ""}${tarText(header, 0, 100)}`;
-
-    if (type === "x") {
-      extended = paxFields(data);
-    } else if (type === "L") {
-      longName = data.toString("utf8").replace(/\0.*$/s, "").trimEnd();
-    } else {
-      const archivedName = extended.path ?? longName ?? originalName;
-
-      extended = {};
-      longName = undefined;
-
-      if (type === "0" || type === "\0") {
-        // GitHub archives contain one repository root directory.
-        const separator = archivedName.indexOf("/");
-
-        if (separator < 0) {
-          throw Error("Unexpected GitHub archive layout");
-        }
-
-        const relative = archivedName.slice(separator + 1);
-
-        if (wantedSource(relative)) {
-          validateRelativeResource(relative, "archive");
-
-          if (files.has(relative)) {
-            throw Error(`Duplicate archive file: ${relative}`);
-          }
-
-          files.set(relative, Buffer.from(data));
-        }
-      } else if (type !== "5") {
-        const separator = archivedName.indexOf("/");
-        const relative =
-          separator < 0 ? "" : archivedName.slice(separator + 1);
-
-        if (wantedSource(relative)) {
-          throw Error(`Unsupported canonical archive entry: ${relative}`);
-        }
-      }
-    }
-
-    at = start + Math.ceil(size / 512) * 512;
-  }
-
-  return files;
-}
-
-async function remoteSource(repo, ref) {
-  const refs =
-    /^[0-9a-f]{40}$/.test(ref) || ref.startsWith("refs/")
-      ? [ref]
-      : [`refs/heads/${ref}`, `refs/tags/${ref}`];
-
-  let response;
-
-  for (const candidate of refs) {
-    const archiveRef = candidate.split("/").map(encodeURIComponent).join("/");
-
-    const url = `https://github.com/${repo}/archive/${archiveRef}.tar.gz`;
-
-    response = await fetch(url);
-
-    if (response.ok || response.status !== 404) break;
-  }
-
-  if (!response.ok) {
-    throw Error(`GitHub archive HTTP ${response.status}`);
-  }
-
-  const chunks = [];
-  let total = 0;
-
-  for await (const chunk of response.body) {
-    total += chunk.byteLength;
-
-    if (total > 20 * 1024 * 1024) {
-      throw Error("Compressed archive exceeds 20 MB");
-    }
-
-    chunks.push(Buffer.from(chunk));
-  }
-
-  const tar = gunzipSync(Buffer.concat(chunks), {
-    maxOutputLength: 100 * 1024 * 1024,
+// src/app/prepare.ts
+function renderSource(source, {
+  harness,
+  root,
+  targetId
+}) {
+  const ir = compileToolkit(source.files, { revision: source.revision });
+  return render(ir, {
+    harness,
+    root,
+    targetId: targetId ?? harness,
+    sourceRevision: source.revision
   });
-
-  return {
-    files: extractToolkitArchive(tar),
-    revision: ref,
-  };
+}
+async function compileToolkitDirectory(directory, options = {}) {
+  return compileToolkit(await readCanonicalTree(directory), options);
 }
 
-
-function yamlPlain(value) {
-  if (
-    /^[A-Za-z0-9][A-Za-z0-9 ._/@;,-]*$/.test(value) &&
-    !value.includes(": ")
-  ) {
-    return value;
+// src/shared/paths.ts
+import path3 from "node:path";
+function managedPath(name) {
+  if (typeof name !== "string" || !/^[^\0]+$/.test(name) || name.includes("\\") || name.startsWith("/") || name.split("/").some(
+    (part) => !part || part === "." || part === ".." || part.includes(":")
+  )) {
+    throw Error(`Unsafe file path: ${String(name)}`);
   }
-
-  return JSON.stringify(value);
+  return name;
+}
+function isProtectedPath(target, name) {
+  const basename = path3.posix.basename(name).toLowerCase();
+  if (["agents.md", "claude.md", "settings"].includes(basename) || basename.startsWith("settings.")) {
+    return true;
+  }
+  return (target.protectedPaths ?? []).some(
+    (protectedPath) => name === protectedPath || name.startsWith(`${protectedPath}/`)
+  );
+}
+function pathContains(parent, child) {
+  const relative = path3.relative(parent, child);
+  return relative === "" || relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
 }
 
-function renderCopilotAgent(agent) {
-  const tools = agent.tools;
-  const metadata = ["---", `name: ${yamlPlain(agent.name)}`];
-  metadata.push(`description: ${yamlPlain(agent.description)}`);
-
-  if (tools.mode === "allowlist") {
-    const nativeTools = tools.capabilities.map((capability) => {
-      if (capability === "delegate") return "agent";
-      return capability;
+// src/contracts/render-result.ts
+function oneOf(options, value) {
+  return typeof value === "string" && options.includes(value);
+}
+var COMPATIBILITY_STATES = /* @__PURE__ */ new Set([
+  "native",
+  "translated",
+  "degraded",
+  "unsupported",
+  "unverified"
+]);
+var COMPATIBILITY_PHASES = /* @__PURE__ */ new Set([
+  "render",
+  "discover",
+  "activate",
+  "enforce"
+]);
+function validateRenderResult(input, { requireCompatibility = true } = {}) {
+  if (!isRecord(input) || typeof input.harness !== "string") {
+    throw Error("Invalid render result");
+  }
+  const result = input;
+  if (!Array.isArray(result.targets) || !result.targets.length) {
+    throw Error("Render result requires at least one target");
+  }
+  if (requireCompatibility && !Array.isArray(result.activationRequirements)) {
+    throw Error("Render result requires activation requirements");
+  }
+  if (requireCompatibility && !Array.isArray(result.compatibility)) {
+    throw Error("Render result requires a compatibility report");
+  }
+  if (requireCompatibility && (!Array.isArray(result.coverage) || !result.coverage.length)) {
+    throw Error("Render result requires component compatibility coverage");
+  }
+  const targetIds = /* @__PURE__ */ new Set();
+  for (const target of result.targets) {
+    if (!isRecord(target) || typeof target.id !== "string" || !target.id || typeof target.root !== "string" || !Array.isArray(target.allowedPaths) || !target.allowedPaths.length || !(target.files instanceof Map) || !(target.resources instanceof Set)) {
+      throw Error("Invalid rendered target");
+    }
+    if (target.protectedPaths !== void 0 && (!Array.isArray(target.protectedPaths) || target.protectedPaths.some((name) => typeof name !== "string"))) {
+      throw Error("Invalid protected target paths");
+    }
+    for (const protectedPath of target.protectedPaths ?? []) {
+      managedPath(protectedPath);
+    }
+    if (targetIds.has(target.id)) {
+      throw Error(`Duplicate rendered target ID: ${target.id}`);
+    }
+    targetIds.add(target.id);
+    const allowedPaths = target.allowedPaths.map((prefix) => {
+      if (typeof prefix !== "string" || !prefix.endsWith("/")) {
+        throw Error(`Invalid allowed path prefix: ${String(prefix)}`);
+      }
+      managedPath(prefix.slice(0, -1));
+      return prefix;
     });
-    metadata.push(`tools: [${nativeTools.join(", ")}]`);
+    const folded = /* @__PURE__ */ new Map();
+    for (const [rawName, bytes] of target.files) {
+      const name = managedPath(rawName);
+      if (!allowedPaths.some((prefix) => name.startsWith(prefix))) {
+        throw Error(`Rendered path is outside target allowlist: ${name}`);
+      }
+      if (!Buffer.isBuffer(bytes)) {
+        throw Error(`Rendered target is not bytes: ${name}`);
+      }
+      const key = name.toLowerCase();
+      if (folded.has(key)) {
+        throw Error(
+          `Case-colliding rendered targets: ${folded.get(key)} and ${name}`
+        );
+      }
+      folded.set(key, name);
+    }
+    for (const name of target.resources) {
+      if (!target.files.has(name)) {
+        throw Error(
+          `Rendered resource is not in target files: ${String(name)}`
+        );
+      }
+    }
   }
-
-  if (!agent.invocation.explicit) {
-    metadata.push("user-invocable: false");
+  if (!requireCompatibility) return result;
+  const declaredCoverage = /* @__PURE__ */ new Map();
+  const components = /* @__PURE__ */ new Map();
+  for (const coverage of result.coverage) {
+    if (!isRecord(coverage) || !isRecord(coverage.component) || !oneOf(["agent", "standard", "skill"], coverage.component.kind) || typeof coverage.component.id !== "string" || !Array.isArray(coverage.features) || !coverage.features.length) {
+      throw Error("Invalid component compatibility coverage");
+    }
+    const componentKey = `${String(coverage.component.kind)}:${coverage.component.id}`;
+    if (components.has(componentKey)) {
+      throw Error(`Duplicate component coverage: ${componentKey}`);
+    }
+    components.set(componentKey, coverage.component);
+    let hasRender = false;
+    for (const feature of coverage.features) {
+      if (!isRecord(feature) || typeof feature.feature !== "string" || !COMPATIBILITY_PHASES.has(feature.phase) || typeof feature.required !== "boolean" || !oneOf(
+        ["not-required", "permitted", "forbidden"],
+        feature.acknowledgement
+      )) {
+        throw Error(`Invalid feature coverage: ${componentKey}`);
+      }
+      if (feature.phase === "render") hasRender = true;
+      const featureKey = `${componentKey}:${feature.feature}:${String(feature.phase)}`;
+      if (declaredCoverage.has(featureKey)) {
+        throw Error(`Duplicate feature coverage: ${featureKey}`);
+      }
+      declaredCoverage.set(featureKey, feature);
+    }
+    if (!hasRender) {
+      throw Error(
+        `Component coverage requires a render feature: ${componentKey}`
+      );
+    }
   }
-
-  metadata.push(`strict-tools-list: ${tools.mode === "allowlist"}`);
-  metadata.push(`include-custom-instructions: ${agent.instructions.inherit}`);
-  metadata.push(
-    `disable-model-invocation: ${!agent.invocation.automatic}`,
+  for (const requirement of result.activationRequirements) {
+    if (!isRecord(requirement) || !isRecord(requirement.component) || !oneOf(["agent", "standard", "skill"], requirement.component.kind) || typeof requirement.component.id !== "string" || !oneOf(
+      ["discovery", "activation", "enforcement"],
+      requirement.requirement
+    ) || typeof requirement.detail !== "string") {
+      throw Error("Invalid activation requirement");
+    }
+    const componentKey = `${String(requirement.component.kind)}:${requirement.component.id}`;
+    if (!components.has(componentKey)) {
+      throw Error(
+        `Activation requirement has no component coverage: ${componentKey}`
+      );
+    }
+  }
+  const coveredActivation = new Set(
+    result.activationRequirements.map(
+      (requirement) => `${requirement.component.kind}:${requirement.component.id}`
+    )
   );
-  metadata.push("---");
-
-  return Buffer.concat([
-    Buffer.from(`${metadata.join("\n")}\n`, "utf8"),
-    agent.body,
-  ]);
-}
-
-function renderCopilotStandard(standard) {
-  if (standard.activation.kind === "global") {
-    return Buffer.from(standard.body);
+  for (const componentKey of components.keys()) {
+    if (!coveredActivation.has(componentKey)) {
+      throw Error(`Component has no activation requirement: ${componentKey}`);
+    }
   }
-
-  const patterns = standard.activation.patterns;
-  const metadata = `---\napplyTo: ${JSON.stringify(patterns.join(","))}\n---\n`;
-  return Buffer.concat([Buffer.from(metadata, "utf8"), standard.body]);
-}
-
-function addRenderedFile(files, name, bytes) {
-  if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
-  files.set(name, Buffer.from(bytes));
-}
-
-/**
- * Render validated Toolkit IR as native GitHub Copilot CLI files.
- * This adapter is pure: it performs no I/O and never parses canonical metadata.
- *
- * @param {ToolkitIR} ir
- * @param {{ sourceRevision?: string }} [context]
- * @returns {{ files: Map<string, Buffer>, diagnostics: string[] }}
- */
-export function renderCopilot(ir, context = {}) {
-  if (!isRecord(ir) || ir.version !== 1) {
-    throw Error("Copilot adapter requires ToolkitIR v1");
+  const reportedCoverage = /* @__PURE__ */ new Map();
+  for (const report of result.compatibility) {
+    if (!isRecord(report) || !isRecord(report.component) || !oneOf(["agent", "standard", "skill"], report.component.kind) || typeof report.component.id !== "string" || typeof report.feature !== "string" || !COMPATIBILITY_STATES.has(report.state) || !COMPATIBILITY_PHASES.has(report.phase) || typeof report.required !== "boolean" || !oneOf(
+      ["not-required", "permitted", "forbidden"],
+      report.acknowledgement
+    ) || typeof report.detail !== "string") {
+      throw Error("Invalid compatibility diagnostic");
+    }
+    const componentKey = `${String(report.component.kind)}:${report.component.id}`;
+    const featureKey = `${componentKey}:${report.feature}:${String(report.phase)}`;
+    const expected = declaredCoverage.get(featureKey);
+    if (!expected) {
+      throw Error(`Compatibility diagnostic is not covered: ${featureKey}`);
+    }
+    if (reportedCoverage.has(featureKey)) {
+      throw Error(`Duplicate compatibility diagnostic: ${featureKey}`);
+    }
+    if (expected.required !== report.required || expected.acknowledgement !== report.acknowledgement) {
+      throw Error(
+        `Compatibility diagnostic conflicts with coverage: ${featureKey}`
+      );
+    }
+    reportedCoverage.set(featureKey, report);
   }
+  for (const featureKey of declaredCoverage.keys()) {
+    if (!reportedCoverage.has(featureKey)) {
+      throw Error(`Missing compatibility diagnostic: ${featureKey}`);
+    }
+  }
+  return result;
+}
 
-  void context;
-
-  const files = new Map();
-  const diagnostics = [];
-
-  for (const agent of ir.agents) {
-    addRenderedFile(
-      files,
-      `agents/${agent.id}.agent.md`,
-      renderCopilotAgent(agent),
-    );
-
-    for (const resource of agent.resources) {
-      addRenderedFile(
-        files,
-        `agents/${agent.id}/${resource.path}`,
-        resource.bytes,
+// src/policy/compatibility.ts
+function assertCompatibilityPolicy(input, { acceptDegraded = false } = {}) {
+  const result = validateRenderResult(input);
+  for (const report of result.compatibility) {
+    if (report.state === "unsupported" && report.required) {
+      throw Error(
+        `Unsupported required semantic: ${report.component.kind} ${report.component.id} / ${report.feature} / ${report.phase}`
+      );
+    }
+    if (report.state !== "degraded" || !report.required) continue;
+    if (report.acknowledgement !== "permitted") {
+      throw Error(
+        `Degraded required semantic cannot be acknowledged: ${report.component.kind} ${report.component.id} / ${report.feature}`
+      );
+    }
+    if (!acceptDegraded) {
+      throw Error(
+        `Degraded required semantics require --accept-degraded: ${report.component.kind} ${report.component.id} / ${report.feature}`
       );
     }
   }
-
-  for (const standard of ir.standards) {
-    const prefix =
-      standard.category === undefined
-        ? "instructions"
-        : `instructions/${standard.category}`;
-
-    addRenderedFile(
-      files,
-      `${prefix}/${standard.id}.instructions.md`,
-      renderCopilotStandard(standard),
-    );
-
-    for (const resource of standard.resources) {
-      addRenderedFile(
-        files,
-        `${prefix}/${standard.id}/${resource.path}`,
-        resource.bytes,
-      );
-    }
-  }
-
-  for (const skill of ir.skills) {
-    const root = `skills/${skill.name}`;
-    addRenderedFile(files, `${root}/SKILL.md`, skill.principal);
-
-    for (const resource of skill.resources) {
-      addRenderedFile(files, `${root}/${resource.path}`, resource.bytes);
-    }
-  }
-
-  return { files, diagnostics };
+  return result;
 }
 
-function validateSources(source) {
-  const ir = compileToolkit(source.files, {
-    revision: source.revision,
-    expectedCounts: { agents: 3, standards: 15, skills: 6 },
-  });
+// src/lifecycle/apply.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { link, mkdir as mkdir2, unlink as unlink3, writeFile as writeFile2 } from "node:fs/promises";
+import path6 from "node:path";
 
-  const rendered = renderCopilot(ir, {
-    sourceRevision: source.revision,
-  });
+// src/lifecycle/fs.ts
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import {
+  access,
+  lstat as lstat2,
+  mkdir,
+  readdir as readdir2,
+  readFile as readFile2,
+  realpath,
+  rename,
+  unlink,
+  writeFile
+} from "node:fs/promises";
+import path4 from "node:path";
 
-  for (const diagnostic of rendered.diagnostics) {
-    console.warn(`DIAGNOSTIC ${diagnostic}`);
+// src/lifecycle/constants.ts
+var MANIFEST = ".agent-toolkit/manifest.json";
+var SHA256 = /^[a-f0-9]{64}$/;
+
+// src/lifecycle/fs.ts
+async function physicalDirectory(location) {
+  let cursor = path4.resolve(location);
+  const missing = [];
+  for (; ; ) {
+    try {
+      const resolved = await realpath(cursor);
+      if (!(await lstat2(resolved)).isDirectory()) {
+        throw Error(`Not a directory: ${cursor}`);
+      }
+      return path4.join(resolved, ...missing.reverse());
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
+      const entry = await statOrNull(cursor);
+      if (entry?.isSymbolicLink()) {
+        throw Error(`Broken directory symlink: ${cursor}`, { cause: error });
+      }
+      const parent = path4.dirname(cursor);
+      if (parent === cursor) {
+        throw Error(`Cannot resolve directory: ${location}`, { cause: error });
+      }
+      missing.push(path4.basename(cursor));
+      cursor = parent;
+    }
   }
-
-  return rendered.files;
 }
-
-async function installedHash(root, name) {
-  const file = await destination(root, name);
+async function destination(root, relative, allowedPaths) {
+  if (relative !== MANIFEST) {
+    managedPath(relative);
+    if (!allowedPaths.some((prefix) => relative.startsWith(prefix))) {
+      throw Error(`Path is outside the adapter's allowed paths: ${relative}`);
+    }
+  }
+  const full = path4.resolve(root, ...relative.split("/"));
+  let cursor = path4.parse(full).root;
+  for (const part of path4.relative(cursor, full).split(path4.sep)) {
+    if (!part) continue;
+    cursor = path4.join(cursor, part);
+    if ((await statOrNull(cursor))?.isSymbolicLink()) {
+      throw Error(`Symlink inside destination: ${cursor}`);
+    }
+  }
+  return full;
+}
+async function installedHash(target, name) {
+  const file = await destination(target.root, name, target.allowedPaths);
   const info = await statOrNull(file);
-
   if (!info) return null;
-
   if (!info.isFile()) {
     throw Error(`Not a file: ${file}`);
   }
-
-  return sha256(await readFile(file));
+  return sha256(await readFile2(file));
 }
-
-async function readManifest(root) {
-  const file = await destination(root, MANIFEST);
-
-  if (!(await statOrNull(file))) {
-    return { version: 1, files: {}, pending: null };
-  }
-
-  const value = JSON.parse(await readFile(file, "utf8"));
-
-  if (
-    value.version !== 1 ||
-    !value.files ||
-    typeof value.files !== "object" ||
-    Array.isArray(value.files)
-  ) {
-    throw Error("Invalid ownership manifest");
-  }
-
-  for (const [name, digest] of Object.entries(value.files)) {
-    managedPath(name);
-
-    if (!SHA256.test(digest)) {
-      throw Error(`Invalid manifest hash: ${name}`);
-    }
-  }
-
-  if (value.pending) {
-    managedPath(value.pending.path);
-
-    if (
-      !["write", "delete"].includes(value.pending.action) ||
-      (value.pending.before !== null && !SHA256.test(value.pending.before)) ||
-      (value.pending.after !== null && !SHA256.test(value.pending.after))
-    ) {
-      throw Error("Invalid pending operation");
-    }
-  }
-
-  return {
-    version: 1,
-    files: value.files,
-    pending: value.pending ?? null,
-  };
-}
-
 async function atomicWrite(file, bytes) {
-  await mkdir(path.dirname(file), { recursive: true });
-
-  const temp = path.join(
-    path.dirname(file),
-    `.${path.basename(file)}.${randomUUID()}.tmp`,
+  await mkdir(path4.dirname(file), { recursive: true });
+  const temp = path4.join(
+    path4.dirname(file),
+    `.${path4.basename(file)}.${randomUUID()}.tmp`
   );
-
   try {
     await writeFile(temp, bytes, {
       flag: "wx",
-      mode: 0o600,
+      mode: 384
     });
-
     await rename(temp, file);
   } finally {
     if (await statOrNull(temp)) {
@@ -1579,289 +1635,731 @@ async function atomicWrite(file, bytes) {
     }
   }
 }
+async function assertNoCaseCollision(root, relative) {
+  const parts = relative.split("/");
+  let cursor = root;
+  for (const part of parts) {
+    const info = await statOrNull(cursor);
+    if (!info) return;
+    if (!info.isDirectory()) return;
+    for (const entry of await readdir2(cursor)) {
+      if (entry !== part && entry.toLowerCase() === part.toLowerCase()) {
+        throw Error(
+          `Case-colliding destination: ${path4.join(cursor, entry)} and ${part}`
+        );
+      }
+    }
+    cursor = path4.join(cursor, part);
+  }
+}
+async function assertWritable(root, relative) {
+  let cursor = path4.dirname(path4.join(root, ...relative.split("/")));
+  while (!await statOrNull(cursor)) {
+    const parent = path4.dirname(cursor);
+    if (parent === cursor) {
+      throw Error(`Cannot find writable ancestor for: ${relative}`);
+    }
+    cursor = parent;
+  }
+  const info = await lstat2(cursor);
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw Error(`Writable ancestor is not a physical directory: ${cursor}`);
+  }
+  await access(cursor, fsConstants.W_OK);
+}
+async function assertExistingPathTopology(root, relative) {
+  const parts = relative.split("/");
+  let cursor = root;
+  for (let index = 0; index < parts.length; index++) {
+    cursor = path4.join(cursor, parts[index]);
+    const info = await statOrNull(cursor);
+    if (!info) return;
+    if (info.isSymbolicLink()) {
+      throw Error(`Symlink inside destination: ${cursor}`);
+    }
+    const final = index === parts.length - 1;
+    if (!final && !info.isDirectory()) {
+      throw Error(`Non-directory destination ancestor: ${cursor}`);
+    }
+    if (final && !info.isFile()) {
+      throw Error(`Destination is not a file: ${cursor}`);
+    }
+  }
+}
 
-async function saveManifest(root, manifest) {
-  await atomicWrite(
-    await destination(root, MANIFEST),
-    Buffer.from(JSON.stringify(manifest, null, 2) + "\n"),
+// src/lifecycle/manifest-store.ts
+import { readFile as readFile3, rmdir, unlink as unlink2 } from "node:fs/promises";
+import path5 from "node:path";
+
+// src/lifecycle/manifest.ts
+function emptyManifest() {
+  return { version: 1, files: {}, pending: null };
+}
+function assertManagedByTarget(target, name, label) {
+  managedPath(name);
+  if (!target.allowedPaths.some((prefix) => name.startsWith(prefix))) {
+    throw Error(`${label} path is outside target allowlist: ${name}`);
+  }
+  if (isProtectedPath(target, name)) {
+    throw Error(`${label} claims a protected path: ${name}`);
+  }
+}
+function validateOwnedFiles(files, target) {
+  const folded = /* @__PURE__ */ new Map();
+  for (const [name, digest] of Object.entries(files)) {
+    assertManagedByTarget(target, name, "Manifest");
+    if (typeof digest !== "string" || !SHA256.test(digest)) {
+      throw Error(`Invalid manifest hash: ${name}`);
+    }
+    const key = name.toLowerCase();
+    if (folded.has(key)) {
+      throw Error(
+        `Case-colliding manifest paths: ${folded.get(key)} and ${name}`
+      );
+    }
+    folded.set(key, name);
+  }
+}
+function validatePending(pending, target) {
+  assertManagedByTarget(target, pending.path, "Pending manifest");
+  if (!["write", "delete"].includes(pending.action) || pending.before !== null && !SHA256.test(pending.before) || pending.after !== null && !SHA256.test(pending.after) || pending.action === "write" && pending.after === null || pending.action === "delete" && pending.after !== null) {
+    throw Error("Invalid pending operation");
+  }
+}
+function parseManifest(value, target) {
+  if (!isRecord(value) || value.version !== 1 || !isRecord(value.files) || Array.isArray(value.files)) {
+    throw Error("Invalid ownership manifest");
+  }
+  validateOwnedFiles(value.files, target);
+  const pending = value.pending ?? null;
+  if (pending) validatePending(pending, target);
+  return {
+    version: 1,
+    files: value.files,
+    pending
+  };
+}
+function serializeManifest(manifest) {
+  return Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
+}
+
+// src/lifecycle/manifest-store.ts
+async function readManifest(target) {
+  const file = await destination(target.root, MANIFEST, target.allowedPaths);
+  if (!await statOrNull(file)) return emptyManifest();
+  return parseManifest(
+    JSON.parse(await readFile3(file, "utf8")),
+    target
   );
 }
-
-async function resume(root, manifest) {
-  const { pending } = manifest;
-  if (!pending) return;
-
-  const found = await installedHash(root, pending.path);
-
-  if (found === pending.after) {
-    if (pending.after === null) {
-      delete manifest.files[pending.path];
-    } else {
-      manifest.files[pending.path] = pending.after;
-    }
-  } else if (found !== pending.before) {
-    throw Error(`Interrupted operation conflict: ${pending.path}`);
+async function saveManifest(target, manifest) {
+  await atomicWrite(
+    await destination(target.root, MANIFEST, target.allowedPaths),
+    serializeManifest(manifest)
+  );
+}
+async function removeEmptyManifest(target) {
+  const manifestPath = await destination(
+    target.root,
+    MANIFEST,
+    target.allowedPaths
+  );
+  if (await statOrNull(manifestPath)) await unlink2(manifestPath);
+  try {
+    await rmdir(path5.join(target.root, ".agent-toolkit"));
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY"].includes(errorCode(error) ?? "")) throw error;
   }
-
-  manifest.pending = null;
-  await saveManifest(root, manifest);
 }
 
-async function installPlan(root, manifest, sources) {
-  const actions = [];
-  const conflicts = [];
-
-  for (const [name, bytes] of sources) {
-    const before = await installedHash(root, name);
-    const owned = manifest.files[name] ?? null;
-    const after = sha256(bytes);
-
-    if (owned && before !== owned && before !== null) {
-      conflicts.push(`${name}: modified since installation`);
-    } else if (!owned && before !== null) {
-      conflicts.push(`${name}: existing unmanaged file`);
-    } else if (before !== after) {
-      actions.push({
-        action: "write",
-        path: name,
-        before,
-        after,
-        bytes,
-      });
-    }
+// src/lifecycle/apply.ts
+async function createExclusive(file, bytes) {
+  const temp = path6.join(
+    path6.dirname(file),
+    `.${path6.basename(file)}.${randomUUID2()}.tmp`
+  );
+  try {
+    await writeFile2(temp, bytes, { flag: "wx", mode: 384 });
+    await link(temp, file);
+  } finally {
+    if (await statOrNull(temp)) await unlink3(temp);
   }
-
-  for (const [name, owned] of Object.entries(manifest.files)) {
-    if (sources.has(name)) continue;
-
-    const before = await installedHash(root, name);
-
-    if (before !== null && before !== owned) {
-      conflicts.push(`${name}: modified; cannot remove`);
-    } else {
-      actions.push({
-        action: "delete",
-        path: name,
-        before,
-        after: null,
-      });
-    }
-  }
-
-  return { actions, conflicts };
 }
-
-async function uninstallPlan(root, manifest) {
-  const actions = [];
-  const conflicts = [];
-
-  for (const [name, digest] of Object.entries(manifest.files)) {
-    const before = await installedHash(root, name);
-
-    if (before !== null && before !== digest) {
-      conflicts.push(`${name}: modified since installation`);
-    } else {
-      actions.push({
-        action: "delete",
-        path: name,
-        before,
-        after: null,
-      });
-    }
+async function applyAction(manifest, item, file) {
+  if (item.action === "delete") {
+    if (item.before !== null) await unlink3(file);
+    Reflect.deleteProperty(manifest.files, item.path);
+    return;
   }
-
-  return { actions, conflicts };
+  await mkdir2(path6.dirname(file), { recursive: true });
+  if (item.before === null) {
+    await createExclusive(file, item.bytes);
+  } else {
+    await atomicWrite(file, item.bytes);
+  }
+  manifest.files[item.path] = item.after;
 }
-
-async function applyPlan(root, manifest, plan) {
+async function applyPlan(state, plan) {
+  const { target, manifest } = state;
   for (const item of plan.actions) {
-    const target = await destination(root, item.path);
-
-    if ((await installedHash(root, item.path)) !== item.before) {
+    const file = await destination(target.root, item.path, target.allowedPaths);
+    if (await installedHash(target, item.path) !== item.before) {
       throw Error(`Destination changed: ${item.path}`);
     }
-
     manifest.pending = {
       action: item.action,
       path: item.path,
       before: item.before,
-      after: item.after,
+      after: item.after
     };
-
-    await saveManifest(root, manifest);
-
-    if (item.action === "delete") {
-      if (item.before !== null) {
-        await unlink(target);
-      }
-
-      delete manifest.files[item.path];
-    } else {
-      await mkdir(path.dirname(target), { recursive: true });
-
-      if (item.before === null) {
-        const temp = path.join(
-          path.dirname(target),
-          `.${path.basename(target)}.${randomUUID()}.tmp`,
-        );
-
-        try {
-          await writeFile(temp, item.bytes, {
-            flag: "wx",
-            mode: 0o600,
-          });
-
-          // Never replace an existing unmanaged destination.
-          await link(temp, target);
-        } finally {
-          if (await statOrNull(temp)) {
-            await unlink(temp);
-          }
-        }
-      } else {
-        await atomicWrite(target, item.bytes);
-      }
-
-      manifest.files[item.path] = item.after;
-    }
-
+    await saveManifest(target, manifest);
+    await applyAction(manifest, item, file);
     manifest.pending = null;
-    await saveManifest(root, manifest);
+    await saveManifest(target, manifest);
   }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
-
-  if (options.command === "help") {
-    console.log(help);
-    return;
+// src/lifecycle/inspect.ts
+async function observeHashes(target, names) {
+  const observed = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    observed.set(name, await installedHash(target, name));
   }
+  return observed;
+}
 
-  const root = await targetRoot(options);
-  const manifest = await readManifest(root);
-
-  if (options.command === "status" || options.command === "verify") {
-    let ok = !manifest.pending && Object.keys(manifest.files).length > 0;
-
-    console.log(`Target: ${root}`);
-
-    if (manifest.pending) {
-      console.log(`PENDING ${manifest.pending.path}`);
-    }
-
-    for (const [name, digest] of Object.entries(manifest.files)) {
-      const current = await installedHash(root, name);
-
-      const state =
-        current === digest ? "OK" : current === null ? "MISSING" : "MODIFIED";
-
-      console.log(`${state.padEnd(8)} ${name}`);
-
-      if (state !== "OK") ok = false;
-    }
-
-    if (options.command === "verify" && !ok) {
-      process.exitCode = 1;
-    }
-
-    return;
-  }
-
-  if (manifest.pending) {
-    if (options.dryRun) {
-      throw Error("Pending operation; rerun without --dry-run to reconcile");
-    }
-
-    await resume(root, manifest);
-  }
-
-  let plan;
-
-  if (options.command === "install") {
-    const useRemote =
-      Boolean(options.github || options.ref) || !(await hasLocalSources());
-
-    const repository = options.github ?? DEFAULT_GITHUB;
-    const ref = options.ref ?? DEFAULT_REF;
-
-    const source = useRemote
-      ? await remoteSource(repository, ref)
-      : await localSource();
-
-    const files = validateSources(source);
-
-    console.log(
-      `Source: ${useRemote ? `${repository}@${source.revision}` : SOURCE}`,
-    );
-
-    plan = await installPlan(root, manifest, files);
-  } else {
-    plan = await uninstallPlan(root, manifest);
-  }
-
-  console.log(`Target: ${root}`);
-
-  for (const item of plan.actions) {
-    console.log(
-      `${
-        item.action === "delete" ? "REMOVE" : item.before ? "UPDATE" : "CREATE"
-      } ${item.path}`,
-    );
-  }
-
-  for (const conflict of plan.conflicts) {
-    console.error(`CONFLICT ${conflict}`);
-  }
-
-  console.log(
-    `${plan.actions.length} change(s), ` +
-      `${plan.conflicts.length} conflict(s)`,
+// src/lifecycle/journal.ts
+function classifyPending(pending, found, targetId) {
+  if (found === pending.after) return { adopt: pending.after };
+  if (found === pending.before) return { adopt: void 0 };
+  throw Error(
+    `Interrupted operation conflict on target ${targetId}: ${pending.path}`
   );
-
-  if (plan.conflicts.length) {
-    process.exitCode = 1;
-    return;
+}
+function reconcileRecovery(recoveries) {
+  for (const { state, adopt } of recoveries) {
+    const { pending } = state.manifest;
+    if (!pending) continue;
+    if (adopt !== void 0) {
+      if (adopt === null) {
+        Reflect.deleteProperty(state.manifest.files, pending.path);
+      } else {
+        state.manifest.files[pending.path] = adopt;
+      }
+    }
+    state.manifest.pending = null;
   }
+}
 
-  if (options.dryRun) return;
+// src/lifecycle/plan.ts
+function installObservationPaths(files, owned) {
+  return [.../* @__PURE__ */ new Set([...files.keys(), ...Object.keys(owned)])];
+}
+function planInstall(files, owned, observed) {
+  const actions = [];
+  const conflicts = [];
+  for (const [name, bytes] of files) {
+    const before = observed.get(name) ?? null;
+    const recorded = owned[name] ?? null;
+    const after = sha256(bytes);
+    if (recorded && before !== recorded && before !== null) {
+      conflicts.push(`${name}: modified since installation`);
+    } else if (!recorded && before !== null) {
+      conflicts.push(`${name}: existing unmanaged file`);
+    } else if (before !== after) {
+      actions.push({ action: "write", path: name, before, after, bytes });
+    }
+  }
+  for (const [name, recorded] of Object.entries(owned)) {
+    if (files.has(name)) continue;
+    const before = observed.get(name) ?? null;
+    if (before !== null && before !== recorded) {
+      conflicts.push(`${name}: modified; cannot remove`);
+    } else {
+      actions.push({ action: "delete", path: name, before, after: null });
+    }
+  }
+  return { actions, conflicts };
+}
+function planUninstall(owned, observed) {
+  const actions = [];
+  const conflicts = [];
+  for (const [name, digest] of Object.entries(owned)) {
+    const before = observed.get(name) ?? null;
+    if (before !== null && before !== digest) {
+      conflicts.push(`${name}: modified since installation`);
+    } else {
+      actions.push({ action: "delete", path: name, before, after: null });
+    }
+  }
+  return { actions, conflicts };
+}
+function planVerification(manifest, observed) {
+  const files = [];
+  let ok = !manifest.pending && Object.keys(manifest.files).length > 0;
+  for (const [name, digest] of Object.entries(manifest.files)) {
+    const current = observed.get(name) ?? null;
+    const status = current === digest ? "OK" : current === null ? "MISSING" : "MODIFIED";
+    files.push({ path: name, status });
+    if (status !== "OK") ok = false;
+  }
+  return { files, ok };
+}
 
-  await applyPlan(root, manifest, plan);
+// src/lifecycle/preflight.ts
+import path8 from "node:path";
 
-  if (options.command === "uninstall" && !Object.keys(manifest.files).length) {
-    const manifestPath = await destination(root, MANIFEST);
-    if (await statOrNull(manifestPath)) await unlink(manifestPath);
-
-    try {
-      await rmdir(path.join(root, ".agent-toolkit"));
-    } catch (error) {
-      if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) {
-        throw error;
+// src/lifecycle/topology.ts
+import path7 from "node:path";
+function assertPlannedTopology(states) {
+  for (let index = 0; index < states.length; index++) {
+    for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
+      const left = states[index].target.root;
+      const right = states[otherIndex].target.root;
+      if (pathContains(left, right) || pathContains(right, left)) {
+        throw Error(`Overlapping target roots: ${left} and ${right}`);
       }
     }
   }
-
-  console.log(
-    `${options.command} complete ` +
-      "(filesystem checks only; validate Copilot discovery separately).",
-  );
-}
-
-let invokedDirectly = false;
-
-if (process.argv[1]) {
-  try {
-    invokedDirectly =
-      (await realpath(process.argv[1])) ===
-      (await realpath(fileURLToPath(import.meta.url)));
-  } catch {
-    invokedDirectly = false;
+  const destinations = [];
+  for (const state of states) {
+    destinations.push({
+      target: state.target.id,
+      relative: MANIFEST,
+      full: path7.join(state.target.root, ...MANIFEST.split("/"))
+    });
+    for (const [relative] of state.target.files) {
+      destinations.push({
+        target: state.target.id,
+        relative,
+        full: path7.join(state.target.root, ...relative.split("/"))
+      });
+    }
+  }
+  for (let index = 0; index < destinations.length; index++) {
+    const left = destinations[index];
+    for (let otherIndex = index + 1; otherIndex < destinations.length; otherIndex++) {
+      const right = destinations[otherIndex];
+      const foldedLeft = left.full.toLowerCase();
+      const foldedRight = right.full.toLowerCase();
+      if (foldedLeft === foldedRight) {
+        throw Error(
+          `Colliding planned destinations: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
+        );
+      }
+      const leftContainsRight = pathContains(foldedLeft, foldedRight);
+      const rightContainsLeft = pathContains(foldedRight, foldedLeft);
+      if (leftContainsRight || rightContainsLeft) {
+        throw Error(
+          `File/directory planned destination collision: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
+        );
+      }
+    }
   }
 }
 
-if (invokedDirectly) {
-  main().catch((error) => {
-    console.error(`ERROR: ${error.message}`);
-    process.exitCode = 1;
-  });
+// src/lifecycle/preflight.ts
+async function assertSafeDestination(root, relative, allowedPaths, writable) {
+  await destination(root, relative, allowedPaths);
+  await assertNoCaseCollision(root, relative);
+  await assertExistingPathTopology(root, relative);
+  if (writable) await assertWritable(root, relative);
 }
+async function physicalRoot(target, roots) {
+  if (!path8.isAbsolute(target.root)) {
+    throw Error(`Target root must be absolute: ${target.root}`);
+  }
+  const root = await physicalDirectory(target.root);
+  const rootKey = root.toLowerCase();
+  if (roots.has(rootKey)) {
+    throw Error(
+      `Rendered targets resolve to the same or case-colliding root: ${roots.get(rootKey)} and ${root}`
+    );
+  }
+  roots.set(rootKey, root);
+  return root;
+}
+async function prepareTarget(target, root, writable) {
+  const physicalTarget = {
+    ...target,
+    root,
+    files: new Map(target.files),
+    resources: new Set(target.resources),
+    protectedPaths: [...target.protectedPaths ?? []]
+  };
+  const { allowedPaths } = physicalTarget;
+  for (const [name] of physicalTarget.files) {
+    managedPath(name);
+    if (isProtectedPath(physicalTarget, name)) {
+      throw Error(`Adapter attempted to manage a protected path: ${name}`);
+    }
+    await assertSafeDestination(root, name, allowedPaths, writable);
+  }
+  await destination(root, MANIFEST, allowedPaths);
+  await assertExistingPathTopology(root, MANIFEST);
+  if (writable) await assertWritable(root, MANIFEST);
+  const manifest = await readManifest(physicalTarget);
+  const recorded = Object.keys(manifest.files);
+  if (manifest.pending) recorded.push(manifest.pending.path);
+  for (const name of recorded) {
+    await assertSafeDestination(root, name, allowedPaths, writable);
+  }
+  return { target: physicalTarget, manifest };
+}
+async function prepareLifecycleTargets(result, {
+  writable = false,
+  requireCompatibility = true
+} = {}) {
+  validateRenderResult(result, { requireCompatibility });
+  const roots = /* @__PURE__ */ new Map();
+  const states = [];
+  for (const target of result.targets) {
+    const root = await physicalRoot(target, roots);
+    states.push(await prepareTarget(target, root, writable));
+  }
+  assertPlannedTopology(states);
+  return states;
+}
+
+// src/lifecycle/recovery.ts
+async function recoveryPlan(states) {
+  const recoveries = [];
+  for (const state of states) {
+    const { pending } = state.manifest;
+    if (!pending) continue;
+    const found = await installedHash(state.target, pending.path);
+    const { adopt } = classifyPending(pending, found, state.target.id);
+    recoveries.push({ state, adopt });
+  }
+  return recoveries;
+}
+async function persistRecovery(recoveries) {
+  for (const { state } of recoveries) {
+    if (!state.target) continue;
+    await saveManifest(state.target, state.manifest);
+  }
+}
+
+// src/lifecycle/execute.ts
+var COMMANDS = [
+  "install",
+  "status",
+  "verify",
+  "uninstall"
+];
+async function inspectTargets(states, report) {
+  for (const { target, manifest } of states) {
+    const observed = await observeHashes(target, Object.keys(manifest.files));
+    const { files, ok } = planVerification(manifest, observed);
+    report.targets.push({
+      id: target.id,
+      root: target.root,
+      pending: manifest.pending,
+      files,
+      ok
+    });
+  }
+  report.ok = report.targets.every((target) => target.ok);
+  return report;
+}
+async function planTarget(command, { target, manifest }) {
+  if (command === "uninstall") {
+    const owned = manifest.files;
+    return planUninstall(
+      owned,
+      await observeHashes(target, Object.keys(owned))
+    );
+  }
+  const paths = installObservationPaths(target.files, manifest.files);
+  return planInstall(
+    target.files,
+    manifest.files,
+    await observeHashes(target, paths)
+  );
+}
+async function planTargets(command, states, report) {
+  for (const state of states) {
+    const plan = await planTarget(command, state);
+    const id = state.target.id;
+    report.targets.push({
+      id,
+      root: state.target.root,
+      actions: plan.actions,
+      conflicts: plan.conflicts
+    });
+    report.actions.push(
+      ...plan.actions.map((action) => ({ target: id, ...action }))
+    );
+    report.conflicts.push(
+      ...plan.conflicts.map((conflict) => ({ target: id, message: conflict }))
+    );
+  }
+}
+async function applyTargets(command, states, report) {
+  for (const state of states) {
+    const planned = report.targets.find(
+      (target) => target.id === state.target.id
+    );
+    const actions = planned?.actions ?? [];
+    const conflicts = planned?.conflicts ?? [];
+    await applyPlan(state, { actions, conflicts });
+    if (command === "uninstall" && !Object.keys(state.manifest.files).length) {
+      await removeEmptyManifest(state.target);
+    }
+  }
+}
+async function executeLifecycle(command, rendered, options = {}) {
+  if (!COMMANDS.includes(command)) {
+    throw Error(`Unsupported lifecycle command: ${command}`);
+  }
+  if (command === "install") {
+    assertCompatibilityPolicy(rendered, {
+      acceptDegraded: options.acceptDegraded ?? false
+    });
+  } else {
+    validateRenderResult(rendered, { requireCompatibility: false });
+  }
+  const states = await prepareLifecycleTargets(rendered, {
+    writable: command === "install" || command === "uninstall",
+    requireCompatibility: command === "install"
+  });
+  const report = {
+    harness: rendered.harness,
+    targets: [],
+    actions: [],
+    conflicts: []
+  };
+  if (command === "status" || command === "verify") {
+    return inspectTargets(states, report);
+  }
+  const recoveries = await recoveryPlan(states);
+  if (recoveries.length && options.dryRun) {
+    throw Error("Pending operation; rerun without --dry-run to reconcile");
+  }
+  reconcileRecovery(recoveries);
+  await planTargets(command, states, report);
+  if (report.conflicts.length || options.dryRun) return report;
+  await persistRecovery(recoveries);
+  await applyTargets(command, states, report);
+  return report;
+}
+
+// src/cli/args.ts
+import path9 from "node:path";
+var help = `Usage:
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
+  node install.mjs status|verify|uninstall --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
+
+A complete local checkout is used when present; otherwise files are fetched from
+BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
+Copilot is the only implemented harness. Private repositories are not supported.`;
+var COMMANDS2 = ["install", "status", "verify", "uninstall"];
+var VALUE_FLAGS = ["--scope", "--repo", "--github", "--ref", "--harness"];
+function parseArgs(argv) {
+  const [command, ...args] = argv;
+  if (command === "help" || command === "--help" || !command) {
+    return { command: "help" };
+  }
+  if (!COMMANDS2.includes(command)) {
+    throw Error(help);
+  }
+  const values = {};
+  let dryRun = false;
+  let acceptDegraded = false;
+  const supplied = /* @__PURE__ */ new Set();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (supplied.has(arg)) {
+      throw Error(`Duplicate argument: ${arg}`);
+    }
+    supplied.add(arg);
+    if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--accept-degraded") {
+      acceptDegraded = true;
+    } else if (VALUE_FLAGS.includes(arg)) {
+      const value = args[++i];
+      if (!value || value.startsWith("--")) {
+        throw Error(`Missing value for ${arg}`);
+      }
+      values[arg.slice(2)] = value;
+    } else {
+      throw Error(`Unknown argument: ${arg}`);
+    }
+  }
+  const { scope, repo, github, ref } = values;
+  if (scope !== "user" && scope !== "project") {
+    throw Error("--scope must be user or project");
+  }
+  const options = {
+    command,
+    dryRun,
+    harness: values.harness ?? "copilot",
+    acceptDegraded,
+    scope,
+    repo,
+    github,
+    ref
+  };
+  if (options.scope === "project" && !options.repo) {
+    throw Error("--repo is required for project scope");
+  }
+  if (options.repo && !path9.isAbsolute(options.repo)) {
+    throw Error("--repo must be an absolute path");
+  }
+  if (options.scope === "user" && options.repo) {
+    throw Error("--repo only applies to project scope");
+  }
+  if (options.dryRun && !["install", "uninstall"].includes(command)) {
+    throw Error("--dry-run only applies to install/uninstall");
+  }
+  if (options.acceptDegraded && command !== "install") {
+    throw Error("--accept-degraded only applies to install");
+  }
+  if (options.command !== "install" && (options.github || options.ref)) {
+    throw Error("--github and --ref only apply to install");
+  }
+  if (options.github) {
+    const [owner, repository] = options.github.split("/");
+    if (!/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repository) || repository === "." || repository === "..") {
+      throw Error("--github must be OWNER/REPO");
+    }
+  }
+  if (options.ref && (!/^[\w./-]+$/.test(options.ref) || options.ref.includes(".."))) {
+    throw Error("Invalid Git ref");
+  }
+  return options;
+}
+
+// src/cli/report.ts
+function presentReport(options, report) {
+  const out = [];
+  const err = [];
+  const multipleTargets = report.targets.length > 1;
+  const inspecting = options.command === "status" || options.command === "verify";
+  for (const target of report.targets) {
+    out.push(
+      `Target${multipleTargets && target.id ? ` [${target.id}]` : ""}: ` + target.root
+    );
+    if (target.pending) out.push(`PENDING ${target.pending.path}`);
+    for (const file of target.files ?? []) {
+      out.push(`${file.status.padEnd(8)} ${file.path}`);
+    }
+  }
+  if (!inspecting) {
+    for (const item of report.actions) {
+      const verb = item.action === "delete" ? "REMOVE" : item.before ? "UPDATE" : "CREATE";
+      out.push(
+        `${verb} ${multipleTargets ? `[${item.target}] ` : ""}${item.path}`
+      );
+    }
+    for (const conflict of report.conflicts) {
+      err.push(
+        `CONFLICT ${multipleTargets ? `[${conflict.target}] ` : ""}` + conflict.message
+      );
+    }
+    out.push(
+      `${report.actions.length} change(s), ${report.conflicts.length} conflict(s)`
+    );
+  }
+  if (report.conflicts.length) return { out, err, exitCode: 1 };
+  if (options.command === "verify" && !report.ok) {
+    return { out, err, exitCode: 1 };
+  }
+  if (!options.dryRun && !inspecting) {
+    out.push(
+      `${options.command} complete (filesystem checks only; validate Copilot discovery separately).`
+    );
+  }
+  return { out, err, exitCode: 0 };
+}
+
+// src/cli/target-root.ts
+async function resolveTargetRoot(adapter, options, environment) {
+  const { root, requiredDirectory } = adapter.locateRoot({
+    scope: options.scope,
+    repo: options.repo,
+    ...environment
+  });
+  if (requiredDirectory && !(await statOrNull(requiredDirectory))?.isDirectory()) {
+    throw Error(`Repository directory does not exist: ${requiredDirectory}`);
+  }
+  return physicalDirectory(root);
+}
+
+// src/cli/main.ts
+async function runCli(argv, environment) {
+  const {
+    sourceRoot,
+    env = process.env,
+    homeDirectory = homedir(),
+    fetchImpl,
+    log = console.log,
+    error = console.error
+  } = environment;
+  const options = parseArgs(argv);
+  if (options.command === "help") {
+    log(help);
+    return 0;
+  }
+  const adapter = resolveAdapter(options.harness);
+  const root = await resolveTargetRoot(adapter, options, {
+    env,
+    homeDirectory
+  });
+  let rendered = emptyRenderResult(adapter.id, root);
+  if (options.command === "install") {
+    const { source, description } = await acquireSource(options, {
+      sourceRoot,
+      fetchImpl
+    });
+    rendered = renderSource(source, { harness: adapter.id, root });
+    for (const diagnostic of rendered.diagnostics ?? []) {
+      error(`DIAGNOSTIC ${diagnostic}`);
+    }
+    log(`Source: ${description}`);
+  }
+  const report = await executeLifecycle(options.command, rendered, {
+    dryRun: options.dryRun,
+    acceptDegraded: options.acceptDegraded
+  });
+  const { out, err, exitCode } = presentReport(options, report);
+  for (const line of out) log(line);
+  for (const line of err) error(line);
+  return exitCode;
+}
+
+// src/main.ts
+var SOURCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+async function isInvokedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return await realpath2(process.argv[1]) === await realpath2(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+if (await isInvokedDirectly()) {
+  try {
+    process.exitCode = await runCli(process.argv.slice(2), {
+      sourceRoot: SOURCE_ROOT
+    });
+  } catch (cause) {
+    console.error(
+      `ERROR: ${cause instanceof Error ? cause.message : String(cause)}`
+    );
+    process.exitCode = 1;
+  }
+}
+export {
+  assertCompatibilityPolicy,
+  compileToolkit,
+  compileToolkitDirectory,
+  executeLifecycle,
+  extractToolkitArchive,
+  matchesToolkitGlob,
+  render,
+  renderCopilot,
+  validateRenderResult
+};

@@ -1,0 +1,2231 @@
+{
+  "irSha256": "9b51ca05308d0326d6dbe15187e550a7e4d08118e3f157ad6ab58ff582b26db2",
+  "files": {
+    "agents/appsec-engineer.agent.md": "2ca8078082322575aa92efd4f895466ad9c13269aaac85078f31ae87bf593499",
+    "agents/coordinator.agent.md": "71e2eced3583599faddc6cdeabdab7eba388fa60704b471cc7a54664cd5e29ec",
+    "agents/independent-reviewer.agent.md": "c231506c440dbd4e6558de7f513caffa28ee3e3f93dc65b9daf856ef1b82d3ed",
+    "instructions/core/agent-operations.instructions.md": "1eb8b39df59f0e1593d2211607b6feeddd156ea27c0dcd67989f13a450a378fc",
+    "instructions/core/implementation-readability.instructions.md": "a61643564b0db51ef3b514c7b06ce356f67dc12071b6457c8aa2b09b1b01f6d3",
+    "instructions/core/review-verification.instructions.md": "d1f95d44b9bb4950289b461e6d3d095be519a9d92e75adc9f3a0bcaf6b6e7ed7",
+    "instructions/core/test-design.instructions.md": "19fe30006739410f0c59ff1664da217881eed50700d59f5d107827d2cd58a38b",
+    "instructions/engineering/api-contracts.instructions.md": "0879a1680b62c68705f52b11c312cd4c9121cc5799193ff18405b72bd03aabcc",
+    "instructions/engineering/application-security.instructions.md": "9c803d10e4f59446678ab266968ac9d21a9d36caad01da09e1531ddd3105bb6b",
+    "instructions/engineering/async-reliability.instructions.md": "e719fcde19e72258731451ec86acf197a6865cde47785f3d6321b67084cbe085",
+    "instructions/engineering/database-persistence.instructions.md": "18a107c98322c8dbb97c835ae525f6da711603a09e56dd3729173a200ea199b2",
+    "instructions/engineering/dependency-ci-security.instructions.md": "10f1b480a5517e88fe76bb3a46e1c2468eae07e152ac8e593f5354e8f16a7774",
+    "instructions/engineering/deployment-runtime.instructions.md": "b26128c2b897abee4f57e3bc3b07bb92a3748f1dba3729f65233c31c63ca5e9c",
+    "instructions/engineering/error-handling-logging.instructions.md": "57faf8fffca0bc2b3ae438ae4eb8651555f2870fa98422eaebbfcc9c5a31341c",
+    "instructions/engineering/runtime-configuration.instructions.md": "e35d57d3fe98b9ea99dcb5c5bd0dcefefeb195c1b2217e3400c1159168df8fb2",
+    "instructions/languages-and-frameworks/optional-values.instructions.md": "37818e7a3e2518be0d4d5e9710404b980aa2005282ef689bbdb88e2752e113da",
+    "instructions/languages-and-frameworks/typescript.instructions.md": "fb7a5790dc05bd53537a6207e211795fc5c2b944f12ec4f0d70e07434e8ee41c",
+    "instructions/languages-and-frameworks/ui-state-accessibility.instructions.md": "6489a70782eb5f507cb0c9af4c4c6936914858370f6a382710ef368e7f613d90",
+    "skills/architecture-readiness/SKILL.md": "53b1fb4d80ef49ddfe0b604c4098f3ef1e7ef057022dfd978314b45d0e8a4afe",
+    "skills/azure-infrastructure/SKILL.md": "0a7feb75856d60ca048b41f6d71510c9d33ce450e5954fa49d8bf4c87e92f957",
+    "skills/database-change/SKILL.md": "0dc84d4740a7c6f6029bf4bf79469e1942c8aa746e43aaad3418a810fccef032",
+    "skills/engineering-investigation/SKILL.md": "e2ef38c50565982ce70fd6dd2a6e6384cbfc6d4118d348c1345ddfdf508f0504",
+    "skills/repository-scaffolding/SKILL.md": "136743bd2c1e34290db3a30736b5d33e637b4a2750a2b41bb508d302cd478336",
+    "skills/ssr-response-verification/SKILL.md": "41c940962411328b0b54d82d6e5acb9d6512756b2b529bb892f3a50bb1452b41"
+  },
+  "resources": [],
+  "allowedPaths": [
+    "agents/",
+    "skills/",
+    "instructions/"
+  ],
+  "coverage": [
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "features": [
+        {
+          "feature": "agent-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "instruction-inheritance",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-enforcement",
+          "phase": "enforce",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "features": [
+        {
+          "feature": "agent-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "instruction-inheritance",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-enforcement",
+          "phase": "enforce",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "features": [
+        {
+          "feature": "agent-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation-policy",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "instruction-inheritance",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "invocation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "tool-enforcement",
+          "phase": "enforce",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "features": [
+        {
+          "feature": "standard-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "path-activation",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "activation",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "architecture-readiness"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "azure-infrastructure"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "database-change"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "engineering-investigation"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "repository-scaffolding"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "ssr-response-verification"
+      },
+      "features": [
+        {
+          "feature": "skill-definition",
+          "phase": "render",
+          "required": true,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "discovery",
+          "phase": "discover",
+          "required": false,
+          "acknowledgement": "not-required"
+        },
+        {
+          "feature": "selection",
+          "phase": "activate",
+          "required": false,
+          "acknowledgement": "not-required"
+        }
+      ]
+    }
+  ],
+  "activationRequirements": [
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "requirement": "discovery",
+      "detail": "Start a fresh Copilot session and inspect /agent discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "requirement": "discovery",
+      "detail": "Start a fresh Copilot session and inspect /agent discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "requirement": "discovery",
+      "detail": "Start a fresh Copilot session and inspect /agent discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "requirement": "activation",
+      "detail": "Explicit selection or model-driven delegation is required; invocation is not guaranteed."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "requirement": "activation",
+      "detail": "Explicit selection or model-driven delegation is required; invocation is not guaranteed."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "requirement": "activation",
+      "detail": "Explicit selection or model-driven delegation is required; invocation is not guaranteed."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "requirement": "activation",
+      "detail": "A file must match the emitted applyTo metadata in the harness."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "architecture-readiness"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "azure-infrastructure"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "database-change"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "engineering-investigation"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "repository-scaffolding"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "ssr-response-verification"
+      },
+      "requirement": "activation",
+      "detail": "The skill must be discovered and selected for a relevant task; use /skills reload after updates."
+    }
+  ],
+  "compatibility": [
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "agent-definition",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Native Copilot agent metadata and body."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "tool-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "No tool restriction is emitted for inherited tools."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "invocation-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Automatic and explicit invocation flags are translated."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "instruction-inheritance",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Inherited instructions are represented by Copilot metadata."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "invocation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Automatic model selection remains runtime-dependent."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "appsec-engineer"
+      },
+      "feature": "tool-enforcement",
+      "state": "unverified",
+      "phase": "enforce",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Native tool metadata is not a security sandbox."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "agent-definition",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Native Copilot agent metadata and body."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "tool-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Neutral capabilities are translated to Copilot tool aliases."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "invocation-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Automatic and explicit invocation flags are translated."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "instruction-inheritance",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Inherited instructions are represented by Copilot metadata."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "invocation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Automatic model selection remains runtime-dependent."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "coordinator"
+      },
+      "feature": "tool-enforcement",
+      "state": "unverified",
+      "phase": "enforce",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Native tool metadata is not a security sandbox."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "agent-definition",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Native Copilot agent metadata and body."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "tool-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Neutral capabilities are translated to Copilot tool aliases."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "invocation-policy",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Automatic and explicit invocation flags are translated."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "instruction-inheritance",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Inherited instructions are represented by Copilot metadata."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot discovery."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "invocation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Automatic model selection remains runtime-dependent."
+    },
+    {
+      "component": {
+        "kind": "agent",
+        "id": "independent-reviewer"
+      },
+      "feature": "tool-enforcement",
+      "state": "unverified",
+      "phase": "enforce",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Native tool metadata is not a security sandbox."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "agent-operations"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "api-contracts"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "application-security"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "async-reliability"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "database-persistence"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "dependency-ci-security"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "deployment-runtime"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "error-handling-logging"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "implementation-readability"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "optional-values"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "review-verification"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "runtime-configuration"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "test-design"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "typescript"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "feature": "standard-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Authored standard body is preserved."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "feature": "path-activation",
+      "state": "translated",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Canonical globs are emitted as ordered Copilot applyTo metadata."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot instruction discovery."
+    },
+    {
+      "component": {
+        "kind": "standard",
+        "id": "ui-state-accessibility"
+      },
+      "feature": "activation",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Path applicability and actual prompt loading require runtime checks."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "architecture-readiness"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "architecture-readiness"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "architecture-readiness"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "azure-infrastructure"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "azure-infrastructure"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "azure-infrastructure"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "database-change"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "database-change"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "database-change"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "engineering-investigation"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "engineering-investigation"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "engineering-investigation"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "repository-scaffolding"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "repository-scaffolding"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "repository-scaffolding"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "ssr-response-verification"
+      },
+      "feature": "skill-definition",
+      "state": "native",
+      "phase": "render",
+      "required": true,
+      "acknowledgement": "not-required",
+      "detail": "Skill principal and resources are copied byte-for-byte."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "ssr-response-verification"
+      },
+      "feature": "discovery",
+      "state": "unverified",
+      "phase": "discover",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Filesystem output does not prove Copilot skill discovery."
+    },
+    {
+      "component": {
+        "kind": "skill",
+        "id": "ssr-response-verification"
+      },
+      "feature": "selection",
+      "state": "unverified",
+      "phase": "activate",
+      "required": false,
+      "acknowledgement": "not-required",
+      "detail": "Skill selection remains model- and context-dependent."
+    }
+  ]
+}

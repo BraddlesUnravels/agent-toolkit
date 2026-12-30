@@ -2,9 +2,14 @@
 
 Install the [Agent Toolkit](../README.md) as native GitHub Copilot CLI agents, skills and path-specific instructions. The installer is a single Node.js script; it supports user and project scope, local or public-GitHub sources, previews, repeatable updates and managed removal.
 
+`--harness` selects the renderer. It defaults to `copilot`; `--harness copilot`
+is explicit but otherwise identical. `claude-code` and `codex` currently fail
+closed as unsupported adapters. Installation never targets several harnesses
+implicitly.
+
 ## Requirements
 
-- **Node.js 20+** to run the installer.
+- **Node.js 24 LTS or newer** to run the installer.
 - **GitHub Copilot CLI** to use the installed components (the installer does not install Copilot CLI).
 - A network connection for standalone remote installation, or a complete local toolkit checkout.
 
@@ -91,7 +96,8 @@ canonical source paths are different:
 The installer does **not** install canonical `AGENT.md`/`STANDARD.md` source
 files, `AUTHORING_PRINCIPLES.md`, other docs, `README.md`, the installer itself,
 or overwrite/create `copilot-instructions.md`. It does not manage CLI
-credentials, settings, MCP servers or sessions.
+credentials, `AGENTS.md`, `CLAUDE.md`, settings, MCP servers, hooks, permissions
+or sessions.
 
 ## Inspect, update, verify and uninstall
 
@@ -101,6 +107,7 @@ All lifecycle commands use the same `--scope` and (for project scope) `--repo`.
 | --- | --- |
 | Preview install/update | `node install.mjs install --scope user --dry-run` |
 | Install/update | `node install.mjs install --scope user` |
+| Explicit Copilot selection | `node install.mjs install --scope user --harness copilot` |
 | Report managed-file status | `node install.mjs status --scope user` |
 | Check managed-file integrity | `node install.mjs verify --scope user` |
 | Preview removal | `node install.mjs uninstall --scope user --dry-run` |
@@ -109,6 +116,26 @@ All lifecycle commands use the same `--scope` and (for project scope) `--repo`.
 
 Installation is **idempotent**: unchanged managed files are skipped. Rerun `install` after a source update. Files previously owned by the installer but absent from the selected source are scheduled for removal, provided their contents remain unchanged.
 
+### Shared adapter safety
+
+The trusted renderer returns explicit target roots, allowlisted relative paths,
+native bytes/resources and a compatibility report. Before any multi-target
+write, the lifecycle resolves and checks all roots and all paths for
+permissions, case collisions, symlinks, unmanaged/modified ownership and
+incompatible manifests. One conflict rejects every planned write.
+
+Compatibility is reported separately for render, discovery, activation and
+enforcement. Required unsupported semantics fail. Required degraded semantics
+can proceed only when the adapter explicitly permits acknowledgement and the
+caller passes:
+
+```bash
+node install.mjs install --scope user --accept-degraded
+```
+
+Copilot currently has no required degraded or unsupported semantics, so normal
+commands do not need this flag. `--accept-degraded` is install-only.
+
 ### Ownership and conflict protection
 
 The installer records managed paths and SHA-256 hashes in its local ownership manifest. Existing files not recorded there are **unmanaged**, even if their content resembles a source file. The installer refuses to overwrite unmanaged files or overwrite/remove locally modified managed files; it reports conflicts and applies **none of the planned changes**. There is no `--force` flag.
@@ -116,6 +143,10 @@ The installer records managed paths and SHA-256 hashes in its local ownership ma
 When a conflict occurs, compare the local file with the toolkit source. Preserve or back up user modifications before manually removing a conflicting file, then rerun the preview. Do **not** hand-edit the manifest to bypass conflicts.
 
 An interrupted operation is recorded as pending and can be reconciled on the next non-dry-run invocation. Rerun without `--dry-run` to attempt recovery. Do not run multiple installer instances simultaneously or modify their targets during installation.
+
+The multi-target journal is per physical root. It provides idempotent recovery,
+not a global transaction: an interruption can leave one root updated and
+another unchanged. A rerun reconciles completed journals before continuing.
 
 `status` and `verify` inspect **recorded installed content**; they do not prove that the current remote branch is newer or that Copilot has loaded the files. `verify` returns a failure status for missing/modified managed files or an empty/pending installation.
 

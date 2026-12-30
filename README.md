@@ -6,7 +6,7 @@ The toolkit aims to improve code quality and agent behaviour without loading eve
 
 ## Quick start (no clone)
 
-Requires Node.js 20+ and GitHub Copilot CLI for use after installation. Review the installer before running it.
+Requires Node.js 24 LTS or newer and GitHub Copilot CLI for use after installation. Review the installer before running it. Contributors: see [docs/development.md](docs/development.md); `scripts/install.mjs` is generated from `src/`.
 
 Download the installer:
 
@@ -34,6 +34,10 @@ node install.mjs install --scope project --repo /absolute/path/to/project
 ```
 
 The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_TAG_OR_SHA`. Private repositories are unsupported.
+
+`--harness` defaults to `copilot`. Copilot is the only implemented harness in
+Stage 02; selecting `claude-code` or `codex` reports an unsupported adapter and
+makes no changes.
 
 Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
 
@@ -103,6 +107,12 @@ For project scope, replace `--scope user` with `--scope project --repo /absolute
 
 The installer refuses to overwrite existing unmanaged or locally modified files. It records managed destination paths and content hashes in `.agent-toolkit/manifest.json` under the selected Copilot configuration directory. Updates and uninstall operate on tracked files, preserving files owned by someone else. An installation preview does not change files.
 
+The common lifecycle validates explicit target sets before writing and supports
+adapter tests with more than one physical root. It protects `AGENTS.md`,
+`CLAUDE.md`, settings, symlinked managed paths and per-root ownership manifests.
+Interrupted multi-root operations are recoverable on rerun, but are not a global
+filesystem transaction.
+
 The installer checks source frontmatter and managed paths; it does not prove that GitHub Copilot will automatically select or load every component. If a conflicting custom agent or instruction already exists, review it before removing or replacing it. Do not run multiple installers concurrently.
 
 ## Check discovery in Copilot CLI
@@ -123,7 +133,8 @@ These checks distinguish *files installed* from *components discovered*. Automat
 - Preserve approved component content and avoid adding agents or globally loaded instructions without a clear benefit.
 - See [installation documentation](docs/installation.md) and [activation matrix](docs/activation-matrix.md) for further context. Confirm platform-specific details against your installed Copilot CLI version.
 
-**Current support:** GitHub Copilot CLI. This is not a general-purpose agent runtime or a prepackaged installer for other coding assistants.
+**Current support:** GitHub Copilot CLI. This is not a general-purpose agent
+runtime or a prepackaged installer for Claude Code or Codex.
 
 ## License
 
