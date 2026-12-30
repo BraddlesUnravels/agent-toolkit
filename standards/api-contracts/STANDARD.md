@@ -1,5 +1,11 @@
 ---
-applyTo: "**/*.{ts,tsx,js,jsx,mjs,py,java,graphql,gql},**/*{openapi,swagger}*.{yaml,yml,json}"
+id: api-contracts
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,js,jsx,mjs,py,java,graphql,gql}'
+    - '**/*{openapi,swagger}*.{yaml,yml,json}'
 ---
 
 # API Contracts and Validation

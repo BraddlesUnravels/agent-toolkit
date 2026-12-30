@@ -1,5 +1,21 @@
 ---
-applyTo: "**/.github/workflows/*.{yml,yaml},**/.github/workflows/actions.lock,**/action.{yml,yaml},**/.gitlab-ci.yml,**/.circleci/config.yml,**/{package,package-lock,npm-shrinkwrap,composer}.json,**/{yarn,bun,uv,poetry,Pipfile,Cargo,Gemfile,composer}.lock,**/{pyproject,Cargo}.toml,**/requirements*.txt,**/go.{mod,sum},**/{pnpm-lock.yaml,pom.xml,build.gradle,build.gradle.kts,Pipfile,Gemfile,Dockerfile},**/Dockerfile.*"
+id: dependency-ci-security
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/.github/workflows/*.{yml,yaml}'
+    - '**/.github/workflows/actions.lock'
+    - '**/action.{yml,yaml}'
+    - '**/.gitlab-ci.yml'
+    - '**/.circleci/config.yml'
+    - '**/{package,package-lock,npm-shrinkwrap,composer}.json'
+    - '**/{yarn,bun,uv,poetry,Pipfile,Cargo,Gemfile,composer}.lock'
+    - '**/{pyproject,Cargo}.toml'
+    - '**/requirements*.txt'
+    - '**/go.{mod,sum}'
+    - '**/{pnpm-lock.yaml,pom.xml,build.gradle,build.gradle.kts,Pipfile,Gemfile,Dockerfile}'
+    - '**/Dockerfile.*'
 ---
 
 # Dependencies and CI Security

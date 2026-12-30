@@ -1,10 +1,20 @@
 ---
+id: coordinator
 name: Coordinator
 description: Coordinate independently owned implementation workstreams, dependencies, cross-boundary integration and formal review when warranted.
-tools: [read, search, edit, execute, agent]
-strict-tools-list: true
-include-custom-instructions: true
-disable-model-invocation: false
+invocation:
+  automatic: true
+  explicit: true
+tools:
+  mode: allowlist
+  capabilities:
+    - read
+    - search
+    - edit
+    - execute
+    - delegate
+instructions:
+  inherit: true
 ---
 
 # Coordinator

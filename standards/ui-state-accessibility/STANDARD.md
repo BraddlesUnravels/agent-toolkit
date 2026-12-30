@@ -1,5 +1,11 @@
 ---
-applyTo: "**/*.{tsx,jsx,html,css,scss,mdx},**/*.component.ts"
+id: ui-state-accessibility
+category: languages-and-frameworks
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{tsx,jsx,html,css,scss,mdx}'
+    - '**/*.component.ts'
 ---
 
 # UI State and Accessibility

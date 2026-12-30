@@ -1,5 +1,11 @@
 # Claude Code adapter: design and implementation plan
 
+> [!NOTE]
+> This is a historical, unimplemented design. Its references to Copilot-native
+> `agents/*.agent.md` and `instructions/` as canonical source were superseded
+> by [the implemented canonical format](../canonical-format.md). Any future
+> implementation must consume `ToolkitIR v1`, not the old source layout.
+
 **Status:** proposed; nothing in this document is implemented.
 **Decision:** add one small adapter module and a `--harness` option to the existing installer. Do not introduce an intermediate representation.
 

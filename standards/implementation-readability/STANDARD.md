@@ -1,5 +1,10 @@
 ---
-applyTo: "**"
+id: implementation-readability
+category: core
+activation:
+  kind: paths
+  patterns:
+    - '**'
 ---
 
 # Implementation and Readability

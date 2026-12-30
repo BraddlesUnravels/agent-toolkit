@@ -1,5 +1,10 @@
 ---
-applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+id: optional-values
+category: languages-and-frameworks
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'
 ---
 
 # Undefined, Null, and Omitted Values

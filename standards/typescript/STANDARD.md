@@ -1,5 +1,11 @@
 ---
-applyTo: "**/*.{ts,tsx,mts,cts},**/tsconfig*.json"
+id: typescript
+category: languages-and-frameworks
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,mts,cts}'
+    - '**/tsconfig*.json'
 ---
 
 # TypeScript and Module Conventions

@@ -1,5 +1,10 @@
 ---
-applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,sh,bash,zsh}"
+id: application-security
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,sh,bash,zsh}'
 ---
 
 # Application Security
