@@ -10,28 +10,6 @@ import { fileURLToPath } from "node:url";
 // src/cli/main.ts
 import { homedir } from "node:os";
 
-// src/adapters/copilot/location.ts
-import path from "node:path";
-function locateCopilotRoot({
-  scope,
-  repo,
-  env,
-  homeDirectory
-}) {
-  if (scope === "project") {
-    const repository = path.resolve(repo ?? "");
-    return {
-      root: path.join(repository, ".github"),
-      requiredDirectory: repository
-    };
-  }
-  const home = env.COPILOT_HOME || path.join(homeDirectory, ".copilot");
-  if (!path.isAbsolute(home)) {
-    throw Error("COPILOT_HOME must be an absolute path");
-  }
-  return { root: home };
-}
-
 // src/shared/util.ts
 import { createHash } from "node:crypto";
 function sha256(bytes) {
@@ -59,8 +37,426 @@ function errorCode(error) {
   return typeof code === "string" ? code : void 0;
 }
 
-// src/adapters/copilot/compatibility.ts
+// src/adapters/claude-code/native.ts
+var TOOL_MAP = {
+  read: ["Read"],
+  search: ["Grep", "Glob"],
+  edit: ["Edit", "Write"],
+  execute: ["Bash"],
+  delegate: ["Agent"],
+  web: ["WebFetch", "WebSearch"]
+};
+function claudeToolNames(agent) {
+  if (agent.tools.mode === "inherit") return void 0;
+  return [
+    ...new Set(
+      agent.tools.capabilities.flatMap((capability) => TOOL_MAP[capability])
+    )
+  ];
+}
+function claudePathPattern(pattern) {
+  if (pattern === "**" || pattern.includes("/") || pattern.startsWith("/")) {
+    return pattern;
+  }
+  return `/${pattern}`;
+}
+function braceExpansionCount(pattern) {
+  const open = pattern.indexOf("{");
+  if (open < 0) return 1;
+  let depth = 0;
+  let close = -1;
+  for (let index = open; index < pattern.length; index++) {
+    if (pattern[index] === "{") depth++;
+    if (pattern[index] !== "}") continue;
+    depth--;
+    if (depth === 0) {
+      close = index;
+      break;
+    }
+  }
+  const alternatives = [];
+  let start = open + 1;
+  depth = 0;
+  for (let index = start; index < close; index++) {
+    if (pattern[index] === "{") depth++;
+    if (pattern[index] === "}") depth--;
+    if (pattern[index] === "," && depth === 0) {
+      alternatives.push(pattern.slice(start, index));
+      start = index + 1;
+    }
+  }
+  alternatives.push(pattern.slice(start, close));
+  return alternatives.reduce(
+    (count, alternative) => count + braceExpansionCount(
+      `${pattern.slice(0, open)}${alternative}${pattern.slice(close + 1)}`
+    ),
+    0
+  );
+}
+function isClaudePathListRepresentable(patterns) {
+  if (patterns.some((pattern) => pattern.startsWith("!"))) return false;
+  const expanded = patterns.reduce(
+    (total, pattern) => total + braceExpansionCount(pattern),
+    0
+  );
+  return expanded <= 1e3;
+}
+function renderClaudeCodeAgent(agent) {
+  const metadata = [
+    "---",
+    `name: ${JSON.stringify(agent.id)}`,
+    `description: ${JSON.stringify(agent.description)}`
+  ];
+  const tools = claudeToolNames(agent);
+  if (tools) metadata.push(`tools: ${tools.join(", ")}`);
+  if (!agent.instructions.inherit) metadata.push("omitClaudeMd: true");
+  metadata.push("---");
+  return Buffer.concat([
+    Buffer.from(`${metadata.join("\n")}
+`, "utf8"),
+    agent.body
+  ]);
+}
+function renderClaudeCodeStandard(standard) {
+  if (standard.activation.kind === "global") {
+    return Buffer.from(standard.body);
+  }
+  const paths = standard.activation.patterns.map(claudePathPattern);
+  const metadata = [
+    "---",
+    "paths:",
+    ...paths.map((pattern) => `  - ${JSON.stringify(pattern)}`),
+    "---",
+    ""
+  ].join("\n");
+  return Buffer.concat([Buffer.from(metadata, "utf8"), standard.body]);
+}
+function addRenderedFile(files, name, bytes) {
+  if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
+  files.set(name, Buffer.from(bytes));
+}
+
+// src/adapters/claude-code/compatibility.ts
 function compatibility(reports, component, feature, state, phase, {
+  required = false,
+  acknowledgement = "not-required",
+  detail
+}) {
+  reports.push({
+    component: { ...component },
+    feature,
+    state,
+    phase,
+    required,
+    acknowledgement,
+    detail
+  });
+}
+function claudeCodeCompatibility(ir) {
+  const reports = [];
+  for (const agent of ir.agents) {
+    const component = { kind: "agent", id: agent.id };
+    const invocationSupported = agent.invocation.automatic && agent.invocation.explicit;
+    compatibility(
+      reports,
+      component,
+      "agent-definition",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "Claude agent metadata uses the canonical ID as native name and preserves the authored body."
+      }
+    );
+    const hasResources = agent.resources.length > 0;
+    compatibility(
+      reports,
+      component,
+      "supporting-resources",
+      hasResources ? "unsupported" : "native",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: hasResources ? "Claude's native agent filename relocates the principal from its canonical directory, so supporting resource references cannot be preserved safely." : "This agent has no supporting resources requiring principal-relative resolution."
+      }
+    );
+    compatibility(reports, component, "tool-policy", "translated", "render", {
+      required: true,
+      detail: agent.tools.mode === "inherit" ? "The native tools field is omitted, inheriting tools available to subagents subject to Claude permissions." : "Neutral capabilities are expanded to documented Claude tool names; the list selects tools but is not a security sandbox."
+    });
+    compatibility(
+      reports,
+      component,
+      "invocation-policy",
+      invocationSupported ? "translated" : "unsupported",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: invocationSupported ? "A discovered Claude agent is eligible for model delegation and explicit invocation." : "Claude agent files cannot independently disable automatic delegation or explicit invocation."
+      }
+    );
+    compatibility(
+      reports,
+      component,
+      "instruction-inheritance",
+      agent.instructions.inherit ? "native" : "unsupported",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: agent.instructions.inherit ? "Claude subagents inherit normal project and user instructions by default." : "Claude's omitClaudeMd setting does not faithfully prevent inherited instructions for every explicit or session-wide invocation mode."
+      }
+    );
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Claude Code agent discovery."
+    });
+    compatibility(reports, component, "invocation", "unverified", "activate", {
+      detail: "Explicit invocation is native; automatic delegation remains model- and task-dependent."
+    });
+    compatibility(
+      reports,
+      component,
+      "tool-enforcement",
+      "unverified",
+      "enforce",
+      {
+        detail: "Native agent tools select available tools, but Claude permissions still apply and execution tools are not read-only enforcement."
+      }
+    );
+  }
+  for (const standard of ir.standards) {
+    const component = { kind: "standard", id: standard.id };
+    const representable = standard.activation.kind === "global" || isClaudePathListRepresentable(standard.activation.patterns);
+    compatibility(
+      reports,
+      component,
+      "standard-definition",
+      "native",
+      "render",
+      {
+        required: true,
+        detail: "The authored standard body is preserved."
+      }
+    );
+    compatibility(
+      reports,
+      component,
+      "path-activation",
+      !representable ? "unsupported" : standard.activation.kind === "global" ? "native" : "translated",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: !representable ? "The canonical path list cannot be represented safely by Claude paths frontmatter." : standard.activation.kind === "global" ? "Global activation omits native paths frontmatter." : "Canonical path scope is emitted as ordered Claude paths frontmatter without converting it to unconditional loading."
+      }
+    );
+    const hasResources = standard.resources.length > 0;
+    compatibility(
+      reports,
+      component,
+      "supporting-resources",
+      hasResources ? "unsupported" : "native",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: hasResources ? "Claude's native rule filename relocates the principal from its canonical directory, so supporting resource references cannot be preserved safely." : "This standard has no supporting resources requiring principal-relative resolution."
+      }
+    );
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Claude Code rule discovery."
+    });
+    compatibility(reports, component, "activation", "unverified", "activate", {
+      detail: "Actual prompt loading depends on Claude rule discovery and matching file interactions."
+    });
+  }
+  for (const skill of ir.skills) {
+    const component = { kind: "skill", id: skill.name };
+    compatibility(reports, component, "skill-definition", "native", "render", {
+      required: true,
+      detail: "Skill principal and supporting resources are copied byte-for-byte."
+    });
+    compatibility(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Claude Code skill discovery."
+    });
+    compatibility(reports, component, "selection", "unverified", "activate", {
+      detail: "Explicit skill invocation is native; model selection remains context-dependent."
+    });
+  }
+  return reports;
+}
+function claudeCodeCoverage(ir) {
+  return claudeCodeCompatibility(ir).map((report) => ({
+    component: { ...report.component },
+    feature: report.feature,
+    phase: report.phase,
+    required: report.required,
+    acknowledgement: report.acknowledgement
+  })).reduce((coverage, entry) => {
+    const existing = coverage.find(
+      (item) => item.component.kind === entry.component.kind && item.component.id === entry.component.id
+    );
+    const feature = {
+      feature: entry.feature,
+      phase: entry.phase,
+      required: entry.required,
+      acknowledgement: entry.acknowledgement
+    };
+    if (existing) existing.features.push(feature);
+    else coverage.push({ component: entry.component, features: [feature] });
+    return coverage;
+  }, []);
+}
+function claudeCodeActivationRequirements(ir) {
+  return [
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "discovery",
+      detail: "Start a fresh Claude Code session and inspect its agent discovery."
+    })),
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "activation",
+      detail: "Invoke the agent explicitly and observe relevant automatic delegation separately."
+    })),
+    ...ir.standards.map((standard) => ({
+      component: { kind: "standard", id: standard.id },
+      requirement: "activation",
+      detail: standard.activation.kind === "global" ? "A fresh session must discover the unconditional rule." : "A file operation must match the emitted Claude paths metadata; use a nonmatching control."
+    })),
+    ...ir.skills.map((skill) => ({
+      component: { kind: "skill", id: skill.name },
+      requirement: "activation",
+      detail: "Invoke the skill explicitly and separately observe model selection for a relevant task."
+    }))
+  ];
+}
+
+// src/adapters/claude-code/location.ts
+import path from "node:path";
+function locateClaudeCodeRoot({
+  scope,
+  repo,
+  env,
+  homeDirectory
+}) {
+  if (scope === "project") {
+    const repository = path.resolve(repo ?? "");
+    return {
+      root: path.join(repository, ".claude"),
+      requiredDirectory: repository
+    };
+  }
+  const root = env.CLAUDE_CONFIG_DIR || path.join(homeDirectory, ".claude");
+  if (!path.isAbsolute(root)) {
+    throw Error("CLAUDE_CONFIG_DIR must be an absolute path");
+  }
+  const copilotRoot = env.COPILOT_HOME ?? path.join(homeDirectory, ".copilot");
+  return {
+    root,
+    conflictingRoots: path.isAbsolute(copilotRoot) ? [copilotRoot] : []
+  };
+}
+
+// src/adapters/claude-code/index.ts
+var CLAUDE_CODE_ALLOWED_PATHS = ["agents/", "rules/", "skills/"];
+function renderClaudeCode(ir, context = {}) {
+  if (!isRecord(ir) || ir.version !== 1) {
+    throw Error("Claude Code adapter requires ToolkitIR v1");
+  }
+  const files = /* @__PURE__ */ new Map();
+  const resources = /* @__PURE__ */ new Set();
+  for (const agent of ir.agents) {
+    addRenderedFile(
+      files,
+      `agents/${agent.id}.md`,
+      renderClaudeCodeAgent(agent)
+    );
+    for (const resource of agent.resources) {
+      const name = `agents/${agent.id}/${resource.path}`;
+      addRenderedFile(files, name, resource.bytes);
+      resources.add(name);
+    }
+  }
+  for (const standard of ir.standards) {
+    addRenderedFile(
+      files,
+      `rules/agent-toolkit/${standard.id}.md`,
+      renderClaudeCodeStandard(standard)
+    );
+    for (const resource of standard.resources) {
+      const name = `rules/agent-toolkit/${standard.id}.resources/${resource.path}`;
+      addRenderedFile(files, name, resource.bytes);
+      resources.add(name);
+    }
+  }
+  for (const skill of ir.skills) {
+    const root = `skills/${skill.name}`;
+    addRenderedFile(files, `${root}/SKILL.md`, skill.principal);
+    for (const resource of skill.resources) {
+      const name = `${root}/${resource.path}`;
+      addRenderedFile(files, name, resource.bytes);
+      resources.add(name);
+    }
+  }
+  return {
+    harness: "claude-code",
+    targets: [
+      {
+        id: context.targetId ?? "claude-code",
+        root: context.root ?? ".",
+        allowedPaths: [...context.allowedPaths ?? CLAUDE_CODE_ALLOWED_PATHS],
+        files,
+        resources,
+        protectedPaths: [...context.protectedPaths ?? []],
+        identityClaims: [
+          {
+            directory: "agents/",
+            field: "name",
+            extensions: [".md"],
+            values: ir.agents.map((agent) => agent.id)
+          }
+        ]
+      }
+    ],
+    coverage: claudeCodeCoverage(ir),
+    activationRequirements: claudeCodeActivationRequirements(ir),
+    compatibility: claudeCodeCompatibility(ir)
+  };
+}
+var claudeCodeAdapter = {
+  id: "claude-code",
+  allowedPaths: CLAUDE_CODE_ALLOWED_PATHS,
+  locateRoot: locateClaudeCodeRoot,
+  render: renderClaudeCode
+};
+
+// src/adapters/copilot/location.ts
+import path2 from "node:path";
+function locateCopilotRoot({
+  scope,
+  repo,
+  env,
+  homeDirectory
+}) {
+  if (scope === "project") {
+    const repository = path2.resolve(repo ?? "");
+    return {
+      root: path2.join(repository, ".github"),
+      requiredDirectory: repository
+    };
+  }
+  const home = env.COPILOT_HOME || path2.join(homeDirectory, ".copilot");
+  if (!path2.isAbsolute(home)) {
+    throw Error("COPILOT_HOME must be an absolute path");
+  }
+  return { root: home };
+}
+
+// src/adapters/copilot/compatibility.ts
+function compatibility2(reports, component, feature, state, phase, {
   required = false,
   acknowledgement = "not-required",
   detail
@@ -79,7 +475,7 @@ function copilotCompatibility(ir) {
   const reports = [];
   for (const agent of ir.agents) {
     const component = { kind: "agent", id: agent.id };
-    compatibility(
+    compatibility2(
       reports,
       component,
       "agent-definition",
@@ -87,11 +483,11 @@ function copilotCompatibility(ir) {
       "render",
       { required: true, detail: "Native Copilot agent metadata and body." }
     );
-    compatibility(reports, component, "tool-policy", "translated", "render", {
+    compatibility2(reports, component, "tool-policy", "translated", "render", {
       required: true,
       detail: agent.tools.mode === "inherit" ? "No tools list is emitted; strict-tools-list false keeps inherited session tools available subject to Copilot permissions." : "Neutral capabilities become Copilot aliases. strict-tools-list limits delegated subagents but is not a directly selected session sandbox."
     });
-    compatibility(
+    compatibility2(
       reports,
       component,
       "invocation-policy",
@@ -102,7 +498,7 @@ function copilotCompatibility(ir) {
         detail: "Model invocation and user selection are represented by disable-model-invocation and user-invocable metadata."
       }
     );
-    compatibility(
+    compatibility2(
       reports,
       component,
       "instruction-inheritance",
@@ -113,13 +509,13 @@ function copilotCompatibility(ir) {
         detail: "include-custom-instructions governs delegated subagents; a directly selected session follows normal custom-instruction rules."
       }
     );
-    compatibility(reports, component, "discovery", "unverified", "discover", {
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot discovery."
     });
-    compatibility(reports, component, "invocation", "unverified", "activate", {
+    compatibility2(reports, component, "invocation", "unverified", "activate", {
       detail: "Explicit selection is a native interaction; automatic selection remains model- and task-dependent."
     });
-    compatibility(
+    compatibility2(
       reports,
       component,
       "tool-enforcement",
@@ -132,7 +528,7 @@ function copilotCompatibility(ir) {
   }
   for (const standard of ir.standards) {
     const component = { kind: "standard", id: standard.id };
-    compatibility(
+    compatibility2(
       reports,
       component,
       "standard-definition",
@@ -140,7 +536,7 @@ function copilotCompatibility(ir) {
       "render",
       { required: true, detail: "Authored standard body is preserved." }
     );
-    compatibility(
+    compatibility2(
       reports,
       component,
       "path-activation",
@@ -151,23 +547,23 @@ function copilotCompatibility(ir) {
         detail: standard.activation.kind === "global" ? "Global activation omits native path metadata." : "Canonical globs are emitted as ordered Copilot applyTo metadata."
       }
     );
-    compatibility(reports, component, "discovery", "unverified", "discover", {
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot instruction discovery."
     });
-    compatibility(reports, component, "activation", "unverified", "activate", {
+    compatibility2(reports, component, "activation", "unverified", "activate", {
       detail: "Path applicability and actual prompt loading require runtime checks."
     });
   }
   for (const skill of ir.skills) {
     const component = { kind: "skill", id: skill.name };
-    compatibility(reports, component, "skill-definition", "native", "render", {
+    compatibility2(reports, component, "skill-definition", "native", "render", {
       required: true,
       detail: "Skill principal and resources are copied byte-for-byte."
     });
-    compatibility(reports, component, "discovery", "unverified", "discover", {
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot skill discovery."
     });
-    compatibility(reports, component, "selection", "unverified", "activate", {
+    compatibility2(reports, component, "selection", "unverified", "activate", {
       detail: "Skill selection remains model- and context-dependent."
     });
   }
@@ -274,7 +670,7 @@ applyTo: ${JSON.stringify(patterns.join(","))}
 `;
   return Buffer.concat([Buffer.from(metadata, "utf8"), standard.body]);
 }
-function addRenderedFile(files, name, bytes) {
+function addRenderedFile2(files, name, bytes) {
   if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
   files.set(name, Buffer.from(bytes));
 }
@@ -288,13 +684,13 @@ function renderCopilot(ir, context = {}) {
   const files = /* @__PURE__ */ new Map();
   const resources = /* @__PURE__ */ new Set();
   for (const agent of ir.agents) {
-    addRenderedFile(
+    addRenderedFile2(
       files,
       `agents/${agent.id}.agent.md`,
       renderCopilotAgent(agent)
     );
     for (const resource of agent.resources) {
-      addRenderedFile(
+      addRenderedFile2(
         files,
         `agents/${agent.id}/${resource.path}`,
         resource.bytes
@@ -304,13 +700,13 @@ function renderCopilot(ir, context = {}) {
   }
   for (const standard of ir.standards) {
     const prefix = standard.category === void 0 ? "instructions" : `instructions/${standard.category}`;
-    addRenderedFile(
+    addRenderedFile2(
       files,
       `${prefix}/${standard.id}.instructions.md`,
       renderCopilotStandard(standard)
     );
     for (const resource of standard.resources) {
-      addRenderedFile(
+      addRenderedFile2(
         files,
         `${prefix}/${standard.id}/${resource.path}`,
         resource.bytes
@@ -320,13 +716,13 @@ function renderCopilot(ir, context = {}) {
   }
   for (const skill of ir.skills) {
     const root = `skills/${skill.name}`;
-    addRenderedFile(files, `${root}/SKILL.md`, skill.principal);
+    addRenderedFile2(files, `${root}/SKILL.md`, skill.principal);
     for (const resource of skill.resources) {
-      addRenderedFile(files, `${root}/${resource.path}`, resource.bytes);
+      addRenderedFile2(files, `${root}/${resource.path}`, resource.bytes);
       resources.add(`${root}/${resource.path}`);
     }
   }
-  const compatibility2 = copilotCompatibility(ir);
+  const compatibility3 = copilotCompatibility(ir);
   const targets = [
     {
       id: context.targetId ?? "copilot",
@@ -342,7 +738,7 @@ function renderCopilot(ir, context = {}) {
     targets,
     coverage: copilotCoverage(ir),
     activationRequirements: copilotActivationRequirements(ir),
-    compatibility: compatibility2,
+    compatibility: compatibility3,
     files,
     diagnostics: []
   };
@@ -356,13 +752,14 @@ var copilotAdapter = {
 
 // src/adapters/index.ts
 var ADAPTERS = /* @__PURE__ */ new Map([
+  [claudeCodeAdapter.id, claudeCodeAdapter],
   [copilotAdapter.id, copilotAdapter]
 ]);
 function resolveAdapter(harness = "copilot") {
   const adapter = ADAPTERS.get(harness);
   if (!adapter) {
     throw Error(
-      `Unsupported harness "${harness}"; Stage 02 implements only copilot (claude-code and codex remain Stage 03/04 work)`
+      `Unsupported harness "${harness}"; implemented harnesses are copilot and claude-code`
     );
   }
   return adapter;
@@ -392,7 +789,7 @@ function emptyRenderResult(harness, root) {
 
 // src/source/local.ts
 import { readdir, readFile } from "node:fs/promises";
-import path2 from "node:path";
+import path3 from "node:path";
 
 // src/shared/fs.ts
 import { lstat } from "node:fs/promises";
@@ -439,8 +836,8 @@ async function readLocalTree(directory, prefix = "") {
     if (entry.name === ".DS_Store" || entry.name.startsWith("._")) {
       continue;
     }
-    const name = path2.posix.join(prefix, entry.name);
-    const file = path2.join(directory, entry.name);
+    const name = path3.posix.join(prefix, entry.name);
+    const file = path3.join(directory, entry.name);
     if (entry.isDirectory()) {
       for (const [key, bytes] of await readLocalTree(file, name)) {
         results.set(key, bytes);
@@ -455,7 +852,7 @@ async function readLocalTree(directory, prefix = "") {
 }
 async function hasLocalSources(sourceRoot) {
   const sources = await Promise.all(
-    CANONICAL_ROOTS.map((name) => statOrNull(path2.join(sourceRoot, name)))
+    CANONICAL_ROOTS.map((name) => statOrNull(path3.join(sourceRoot, name)))
   );
   return sources.every(
     (info) => info?.isDirectory() === true && !info.isSymbolicLink()
@@ -465,7 +862,7 @@ async function readCanonicalTree(directory) {
   const files = /* @__PURE__ */ new Map();
   for (const root of CANONICAL_ROOTS) {
     for (const [name, bytes] of await readLocalTree(
-      path2.join(directory, root),
+      path3.join(directory, root),
       root
     )) {
       files.set(name, bytes);
@@ -487,13 +884,13 @@ function validateComponentId(id, location) {
   }
   return id;
 }
-function validateRelativeResource(path10, location) {
-  if (typeof path10 !== "string" || !path10 || path10.includes("\\") || path10.includes("\0") || path10.startsWith("/") || path10.split("/").some(
+function validateRelativeResource(path11, location) {
+  if (typeof path11 !== "string" || !path11 || path11.includes("\\") || path11.includes("\0") || path11.startsWith("/") || path11.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
   )) {
-    throw Error(`Unsafe component resource: ${location}/${path10}`);
+    throw Error(`Unsafe component resource: ${location}/${path11}`);
   }
-  return path10;
+  return path11;
 }
 
 // src/source/archive.ts
@@ -1015,12 +1412,12 @@ function matchesToolkitGlob(pattern, candidate) {
 
 // src/compiler/metadata.ts
 function componentResources(entries, componentRoot, principal) {
-  return [...entries].filter(([path10]) => path10 !== principal).map(([path10, bytes]) => {
-    const resource = path10.slice(`${componentRoot}/`.length);
+  return [...entries].filter(([path11]) => path11 !== principal).map(([path11, bytes]) => {
+    const resource = path11.slice(`${componentRoot}/`.length);
     validateRelativeResource(resource, componentRoot);
     const basename = resource.split("/").at(-1);
     if (["AGENT.md", "STANDARD.md", "SKILL.md"].includes(basename ?? "")) {
-      throw Error(`Unexpected nested principal: ${path10}`);
+      throw Error(`Unexpected nested principal: ${path11}`);
     }
     return {
       path: resource,
@@ -1324,7 +1721,7 @@ async function compileToolkitDirectory(directory, options = {}) {
 }
 
 // src/shared/paths.ts
-import path3 from "node:path";
+import path4 from "node:path";
 function managedPath(name) {
   if (typeof name !== "string" || !/^[^\0]+$/.test(name) || name.includes("\\") || name.startsWith("/") || name.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
@@ -1334,7 +1731,7 @@ function managedPath(name) {
   return name;
 }
 function isProtectedPath(target, name) {
-  const basename = path3.posix.basename(name).toLowerCase();
+  const basename = path4.posix.basename(name).toLowerCase();
   if (["agents.md", "claude.md", "settings"].includes(basename) || basename.startsWith("settings.")) {
     return true;
   }
@@ -1343,8 +1740,8 @@ function isProtectedPath(target, name) {
   );
 }
 function pathContains(parent, child) {
-  const relative = path3.relative(parent, child);
-  return relative === "" || relative !== ".." && !relative.startsWith(`..${path3.sep}`) && !path3.isAbsolute(relative);
+  const relative = path4.relative(parent, child);
+  return relative === "" || relative !== ".." && !relative.startsWith(`..${path4.sep}`) && !path4.isAbsolute(relative);
 }
 
 // src/contracts/render-result.ts
@@ -1391,6 +1788,16 @@ function validateRenderResult(input, { requireCompatibility = true } = {}) {
     }
     for (const protectedPath of target.protectedPaths ?? []) {
       managedPath(protectedPath);
+    }
+    if (target.identityClaims !== void 0 && (!Array.isArray(target.identityClaims) || target.identityClaims.some(
+      (claim) => !isRecord(claim) || typeof claim.directory !== "string" || !claim.directory.endsWith("/") || typeof claim.field !== "string" || !claim.field || !Array.isArray(claim.extensions) || !claim.extensions.length || claim.extensions.some(
+        (extension) => typeof extension !== "string" || !extension.startsWith(".")
+      ) || !Array.isArray(claim.values) || !claim.values.length || claim.values.some((value) => typeof value !== "string" || !value)
+    ))) {
+      throw Error("Invalid rendered identity claims");
+    }
+    for (const claim of target.identityClaims ?? []) {
+      managedPath(claim.directory.slice(0, -1));
     }
     if (targetIds.has(target.id)) {
       throw Error(`Duplicate rendered target ID: ${target.id}`);
@@ -1544,7 +1951,7 @@ function assertCompatibilityPolicy(input, { acceptDegraded = false } = {}) {
 // src/lifecycle/apply.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { link, mkdir as mkdir2, unlink as unlink3, writeFile as writeFile2 } from "node:fs/promises";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/lifecycle/fs.ts
 import { randomUUID } from "node:crypto";
@@ -1560,7 +1967,7 @@ import {
   unlink,
   writeFile
 } from "node:fs/promises";
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/lifecycle/constants.ts
 var MANIFEST = ".agent-toolkit/manifest.json";
@@ -1568,7 +1975,7 @@ var SHA256 = /^[a-f0-9]{64}$/;
 
 // src/lifecycle/fs.ts
 async function physicalDirectory(location) {
-  let cursor = path4.resolve(location);
+  let cursor = path5.resolve(location);
   const missing = [];
   for (; ; ) {
     try {
@@ -1576,18 +1983,18 @@ async function physicalDirectory(location) {
       if (!(await lstat2(resolved)).isDirectory()) {
         throw Error(`Not a directory: ${cursor}`);
       }
-      return path4.join(resolved, ...missing.reverse());
+      return path5.join(resolved, ...missing.reverse());
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error;
       const entry = await statOrNull(cursor);
       if (entry?.isSymbolicLink()) {
         throw Error(`Broken directory symlink: ${cursor}`, { cause: error });
       }
-      const parent = path4.dirname(cursor);
+      const parent = path5.dirname(cursor);
       if (parent === cursor) {
         throw Error(`Cannot resolve directory: ${location}`, { cause: error });
       }
-      missing.push(path4.basename(cursor));
+      missing.push(path5.basename(cursor));
       cursor = parent;
     }
   }
@@ -1599,11 +2006,11 @@ async function destination(root, relative, allowedPaths) {
       throw Error(`Path is outside the adapter's allowed paths: ${relative}`);
     }
   }
-  const full = path4.resolve(root, ...relative.split("/"));
-  let cursor = path4.parse(full).root;
-  for (const part of path4.relative(cursor, full).split(path4.sep)) {
+  const full = path5.resolve(root, ...relative.split("/"));
+  let cursor = path5.parse(full).root;
+  for (const part of path5.relative(cursor, full).split(path5.sep)) {
     if (!part) continue;
-    cursor = path4.join(cursor, part);
+    cursor = path5.join(cursor, part);
     if ((await statOrNull(cursor))?.isSymbolicLink()) {
       throw Error(`Symlink inside destination: ${cursor}`);
     }
@@ -1620,10 +2027,10 @@ async function installedHash(target, name) {
   return sha256(await readFile2(file));
 }
 async function atomicWrite(file, bytes) {
-  await mkdir(path4.dirname(file), { recursive: true });
-  const temp = path4.join(
-    path4.dirname(file),
-    `.${path4.basename(file)}.${randomUUID()}.tmp`
+  await mkdir(path5.dirname(file), { recursive: true });
+  const temp = path5.join(
+    path5.dirname(file),
+    `.${path5.basename(file)}.${randomUUID()}.tmp`
   );
   try {
     await writeFile(temp, bytes, {
@@ -1647,17 +2054,17 @@ async function assertNoCaseCollision(root, relative) {
     for (const entry of await readdir2(cursor)) {
       if (entry !== part && entry.toLowerCase() === part.toLowerCase()) {
         throw Error(
-          `Case-colliding destination: ${path4.join(cursor, entry)} and ${part}`
+          `Case-colliding destination: ${path5.join(cursor, entry)} and ${part}`
         );
       }
     }
-    cursor = path4.join(cursor, part);
+    cursor = path5.join(cursor, part);
   }
 }
 async function assertWritable(root, relative) {
-  let cursor = path4.dirname(path4.join(root, ...relative.split("/")));
+  let cursor = path5.dirname(path5.join(root, ...relative.split("/")));
   while (!await statOrNull(cursor)) {
-    const parent = path4.dirname(cursor);
+    const parent = path5.dirname(cursor);
     if (parent === cursor) {
       throw Error(`Cannot find writable ancestor for: ${relative}`);
     }
@@ -1673,7 +2080,7 @@ async function assertExistingPathTopology(root, relative) {
   const parts = relative.split("/");
   let cursor = root;
   for (let index = 0; index < parts.length; index++) {
-    cursor = path4.join(cursor, parts[index]);
+    cursor = path5.join(cursor, parts[index]);
     const info = await statOrNull(cursor);
     if (!info) return;
     if (info.isSymbolicLink()) {
@@ -1691,7 +2098,7 @@ async function assertExistingPathTopology(root, relative) {
 
 // src/lifecycle/manifest-store.ts
 import { readFile as readFile3, rmdir, unlink as unlink2 } from "node:fs/promises";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/lifecycle/manifest.ts
 function emptyManifest() {
@@ -1768,7 +2175,7 @@ async function removeEmptyManifest(target) {
   );
   if (await statOrNull(manifestPath)) await unlink2(manifestPath);
   try {
-    await rmdir(path5.join(target.root, ".agent-toolkit"));
+    await rmdir(path6.join(target.root, ".agent-toolkit"));
   } catch (error) {
     if (!["ENOENT", "ENOTEMPTY"].includes(errorCode(error) ?? "")) throw error;
   }
@@ -1776,9 +2183,9 @@ async function removeEmptyManifest(target) {
 
 // src/lifecycle/apply.ts
 async function createExclusive(file, bytes) {
-  const temp = path6.join(
-    path6.dirname(file),
-    `.${path6.basename(file)}.${randomUUID2()}.tmp`
+  const temp = path7.join(
+    path7.dirname(file),
+    `.${path7.basename(file)}.${randomUUID2()}.tmp`
   );
   try {
     await writeFile2(temp, bytes, { flag: "wx", mode: 384 });
@@ -1793,7 +2200,7 @@ async function applyAction(manifest, item, file) {
     Reflect.deleteProperty(manifest.files, item.path);
     return;
   }
-  await mkdir2(path6.dirname(file), { recursive: true });
+  await mkdir2(path7.dirname(file), { recursive: true });
   if (item.before === null) {
     await createExclusive(file, item.bytes);
   } else {
@@ -1909,10 +2316,11 @@ function planVerification(manifest, observed) {
 }
 
 // src/lifecycle/preflight.ts
-import path8 from "node:path";
+import path9 from "node:path";
+import { readdir as readdir3, readFile as readFile4 } from "node:fs/promises";
 
 // src/lifecycle/topology.ts
-import path7 from "node:path";
+import path8 from "node:path";
 function assertPlannedTopology(states) {
   for (let index = 0; index < states.length; index++) {
     for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
@@ -1928,13 +2336,13 @@ function assertPlannedTopology(states) {
     destinations.push({
       target: state.target.id,
       relative: MANIFEST,
-      full: path7.join(state.target.root, ...MANIFEST.split("/"))
+      full: path8.join(state.target.root, ...MANIFEST.split("/"))
     });
     for (const [relative] of state.target.files) {
       destinations.push({
         target: state.target.id,
         relative,
-        full: path7.join(state.target.root, ...relative.split("/"))
+        full: path8.join(state.target.root, ...relative.split("/"))
       });
     }
   }
@@ -1968,7 +2376,7 @@ async function assertSafeDestination(root, relative, allowedPaths, writable) {
   if (writable) await assertWritable(root, relative);
 }
 async function physicalRoot(target, roots) {
-  if (!path8.isAbsolute(target.root)) {
+  if (!path9.isAbsolute(target.root)) {
     throw Error(`Target root must be absolute: ${target.root}`);
   }
   const root = await physicalDirectory(target.root);
@@ -1980,6 +2388,150 @@ async function physicalRoot(target, roots) {
   }
   roots.set(rootKey, root);
   return root;
+}
+function frontmatterIdentity(bytes, field) {
+  const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
+  if (!text.startsWith("---\n")) return void 0;
+  const end = text.indexOf("\n---\n", 4);
+  if (end < 0) return void 0;
+  const frontmatter = text.slice(4, end).split("\n");
+  const firstContent = frontmatter.find((line) => line.trim() && !line.trimStart().startsWith("#"))?.trimStart();
+  if (frontmatter.some((line) => /^\s*<<\s*:/.test(line)) || firstContent?.startsWith("{")) {
+    throw Error(`Cannot parse native ${field} frontmatter structure`);
+  }
+  for (let lineIndex = 0; lineIndex < frontmatter.length; lineIndex++) {
+    const line = frontmatter[lineIndex];
+    const match = line.match(
+      new RegExp(
+        `^\\s*${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*(.*)$`
+      )
+    );
+    if (!match) continue;
+    const value = match[1].trim();
+    if (!value) {
+      const continuation = [];
+      for (const next of frontmatter.slice(lineIndex + 1)) {
+        if (!next.trim() || next.trimStart().startsWith("#")) continue;
+        if (!/^\s/.test(next)) break;
+        const scalar2 = next.trim().replace(/\s+#.*$/, "");
+        if (!scalar2 || scalar2.startsWith("- ") || scalar2.startsWith("'") || scalar2.startsWith('"') || scalar2.startsWith(">") || scalar2.startsWith("|") || /^[*!&[{]/.test(scalar2) || /^[-?:](?:\s|$)/.test(scalar2)) {
+          throw Error(`Cannot parse native ${field} frontmatter scalar`);
+        }
+        continuation.push(scalar2);
+      }
+      if (!continuation.length) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      return continuation.join(" ");
+    }
+    if (value.startsWith('"')) {
+      let closing = -1;
+      for (let index = 1; index < value.length; index++) {
+        if (value[index] !== '"') continue;
+        let slashes = 0;
+        for (let cursor = index - 1; value[cursor] === "\\"; cursor--)
+          slashes++;
+        if (slashes % 2 === 0) {
+          closing = index;
+          break;
+        }
+      }
+      if (closing < 0) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      const remainder = value.slice(closing + 1).trim();
+      if (remainder && !remainder.startsWith("#")) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      try {
+        const parsed = JSON.parse(value.slice(0, closing + 1));
+        return typeof parsed === "string" ? parsed : void 0;
+      } catch {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+    }
+    if (value.startsWith("'")) {
+      let closing = -1;
+      for (let index = 1; index < value.length; index++) {
+        if (value[index] !== "'") continue;
+        if (value[index + 1] === "'") {
+          index++;
+          continue;
+        }
+        closing = index;
+        break;
+      }
+      if (closing < 0) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      const remainder = value.slice(closing + 1).trim();
+      if (remainder && !remainder.startsWith("#")) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      return value.slice(1, closing).replaceAll("''", "'");
+    }
+    if (value.startsWith(">") || value.startsWith("|"))
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    const scalar = value.replace(/\s+#.*$/, "");
+    if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return scalar;
+  }
+  return void 0;
+}
+async function assertNoIdentityCollision(target, manifest) {
+  for (const claim of target.identityClaims ?? []) {
+    const directory = path9.join(
+      target.root,
+      ...claim.directory.split("/").filter(Boolean)
+    );
+    const pending = manifest.pending?.path;
+    const expected = new Set(claim.values.map((value) => value.toLowerCase()));
+    const entries = [];
+    const visit = async (current, relativePrefix) => {
+      let children;
+      try {
+        children = await readdir3(current, { withFileTypes: true });
+      } catch (error) {
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+          return;
+        }
+        throw error;
+      }
+      for (const child of children) {
+        if (child.isSymbolicLink() || !child.isDirectory() && !child.isFile()) {
+          continue;
+        }
+        const full = path9.join(current, child.name);
+        const relative = `${relativePrefix}${child.name}`;
+        if (child.isDirectory()) await visit(full, `${relative}/`);
+        else if (claim.extensions.some(
+          (extension) => child.name.toLowerCase().endsWith(extension.toLowerCase())
+        )) {
+          entries.push({
+            full,
+            relative: `${claim.directory}${relative}`
+          });
+        }
+      }
+    };
+    await visit(directory, "");
+    for (const entry of entries) {
+      if (target.files.has(entry.relative) || Object.hasOwn(manifest.files, entry.relative) || pending === entry.relative) {
+        continue;
+      }
+      const identity = frontmatterIdentity(
+        await readFile4(entry.full),
+        claim.field
+      );
+      if (identity && expected.has(identity.toLowerCase())) {
+        throw Error(
+          `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`
+        );
+      }
+    }
+  }
 }
 async function prepareTarget(target, root, writable) {
   const physicalTarget = {
@@ -2006,6 +2558,7 @@ async function prepareTarget(target, root, writable) {
   for (const name of recorded) {
     await assertSafeDestination(root, name, allowedPaths, writable);
   }
+  await assertNoIdentityCollision(physicalTarget, manifest);
   return { target: physicalTarget, manifest };
 }
 async function prepareLifecycleTargets(result, {
@@ -2147,7 +2700,7 @@ async function executeLifecycle(command, rendered, options = {}) {
 }
 
 // src/cli/args.ts
-import path9 from "node:path";
+import path10 from "node:path";
 var help = `Usage:
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
@@ -2155,7 +2708,8 @@ var help = `Usage:
 
 A complete local checkout is used when present; otherwise files are fetched from
 BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-Copilot is the only implemented harness. Private repositories are not supported.`;
+Implemented harnesses are copilot and claude-code; --harness defaults to
+copilot. Private repositories are not supported.`;
 var COMMANDS2 = ["install", "status", "verify", "uninstall"];
 var VALUE_FLAGS = ["--scope", "--repo", "--github", "--ref", "--harness"];
 function parseArgs(argv) {
@@ -2207,7 +2761,7 @@ function parseArgs(argv) {
   if (options.scope === "project" && !options.repo) {
     throw Error("--repo is required for project scope");
   }
-  if (options.repo && !path9.isAbsolute(options.repo)) {
+  if (options.repo && !path10.isAbsolute(options.repo)) {
     throw Error("--repo must be an absolute path");
   }
   if (options.scope === "user" && options.repo) {
@@ -2271,7 +2825,7 @@ function presentReport(options, report) {
   }
   if (!options.dryRun && !inspecting) {
     out.push(
-      `${options.command} complete (filesystem checks only; validate Copilot discovery separately).`
+      `${options.command} complete (filesystem checks only; validate ${report.harness} discovery separately).`
     );
   }
   return { out, err, exitCode: 0 };
@@ -2279,7 +2833,11 @@ function presentReport(options, report) {
 
 // src/cli/target-root.ts
 async function resolveTargetRoot(adapter, options, environment) {
-  const { root, requiredDirectory } = adapter.locateRoot({
+  const {
+    root,
+    requiredDirectory,
+    conflictingRoots = []
+  } = adapter.locateRoot({
     scope: options.scope,
     repo: options.repo,
     ...environment
@@ -2287,7 +2845,16 @@ async function resolveTargetRoot(adapter, options, environment) {
   if (requiredDirectory && !(await statOrNull(requiredDirectory))?.isDirectory()) {
     throw Error(`Repository directory does not exist: ${requiredDirectory}`);
   }
-  return physicalDirectory(root);
+  const physicalRoot2 = await physicalDirectory(root);
+  for (const conflictingRoot of conflictingRoots) {
+    const physicalConflict = await physicalDirectory(conflictingRoot);
+    if (physicalConflict.toLowerCase() === physicalRoot2.toLowerCase()) {
+      throw Error(
+        `Claude Code and Copilot user roots resolve to the same directory: ${physicalRoot2}`
+      );
+    }
+  }
+  return physicalRoot2;
 }
 
 // src/cli/main.ts

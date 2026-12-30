@@ -1,4 +1,5 @@
 import path from "node:path";
+import { readdir, readFile } from "node:fs/promises";
 
 import type {
   RenderResult,
@@ -49,6 +50,193 @@ async function physicalRoot(target: RenderTarget, roots: Map<string, string>) {
   return root;
 }
 
+function frontmatterIdentity(bytes: Buffer, field: string) {
+  const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
+  if (!text.startsWith("---\n")) return undefined;
+
+  const end = text.indexOf("\n---\n", 4);
+  if (end < 0) return undefined;
+
+  const frontmatter = text.slice(4, end).split("\n");
+  const firstContent = frontmatter
+    .find((line) => line.trim() && !line.trimStart().startsWith("#"))
+    ?.trimStart();
+  if (
+    frontmatter.some((line) => /^\s*<<\s*:/.test(line)) ||
+    firstContent?.startsWith("{")
+  ) {
+    throw Error(`Cannot parse native ${field} frontmatter structure`);
+  }
+  for (let lineIndex = 0; lineIndex < frontmatter.length; lineIndex++) {
+    const line = frontmatter[lineIndex];
+    const match = line.match(
+      new RegExp(
+        `^\\s*${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*(.*)$`,
+      ),
+    );
+    if (!match) continue;
+
+    const value = match[1].trim();
+    if (!value) {
+      const continuation: string[] = [];
+      for (const next of frontmatter.slice(lineIndex + 1)) {
+        if (!next.trim() || next.trimStart().startsWith("#")) continue;
+        if (!/^\s/.test(next)) break;
+        const scalar = next.trim().replace(/\s+#.*$/, "");
+        if (
+          !scalar ||
+          scalar.startsWith("- ") ||
+          scalar.startsWith("'") ||
+          scalar.startsWith('"') ||
+          scalar.startsWith(">") ||
+          scalar.startsWith("|") ||
+          /^[*!&[{]/.test(scalar) ||
+          /^[-?:](?:\s|$)/.test(scalar)
+        ) {
+          throw Error(`Cannot parse native ${field} frontmatter scalar`);
+        }
+        continuation.push(scalar);
+      }
+      if (!continuation.length) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      return continuation.join(" ");
+    }
+    if (value.startsWith('"')) {
+      let closing = -1;
+      for (let index = 1; index < value.length; index++) {
+        if (value[index] !== '"') continue;
+        let slashes = 0;
+        for (let cursor = index - 1; value[cursor] === "\\"; cursor--)
+          slashes++;
+        if (slashes % 2 === 0) {
+          closing = index;
+          break;
+        }
+      }
+      if (closing < 0) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      const remainder = value.slice(closing + 1).trim();
+      if (remainder && !remainder.startsWith("#")) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      try {
+        const parsed: unknown = JSON.parse(value.slice(0, closing + 1));
+        return typeof parsed === "string" ? parsed : undefined;
+      } catch {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+    }
+    if (value.startsWith("'")) {
+      let closing = -1;
+      for (let index = 1; index < value.length; index++) {
+        if (value[index] !== "'") continue;
+        if (value[index + 1] === "'") {
+          index++;
+          continue;
+        }
+        closing = index;
+        break;
+      }
+      if (closing < 0) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      const remainder = value.slice(closing + 1).trim();
+      if (remainder && !remainder.startsWith("#")) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      return value.slice(1, closing).replaceAll("''", "'");
+    }
+    if (value.startsWith(">") || value.startsWith("|"))
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    const scalar = value.replace(/\s+#.*$/, "");
+    if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return scalar;
+  }
+
+  return undefined;
+}
+
+async function assertNoIdentityCollision(
+  target: RenderTarget,
+  manifest: TargetState["manifest"],
+) {
+  for (const claim of target.identityClaims ?? []) {
+    const directory = path.join(
+      target.root,
+      ...claim.directory.split("/").filter(Boolean),
+    );
+    const pending = manifest.pending?.path;
+    const expected = new Set(claim.values.map((value) => value.toLowerCase()));
+    const entries: Array<{ full: string; relative: string }> = [];
+
+    const visit = async (current: string, relativePrefix: string) => {
+      let children;
+      try {
+        children = await readdir(current, { withFileTypes: true });
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "ENOENT"
+        ) {
+          return;
+        }
+        throw error;
+      }
+
+      for (const child of children) {
+        if (
+          child.isSymbolicLink() ||
+          (!child.isDirectory() && !child.isFile())
+        ) {
+          continue;
+        }
+
+        const full = path.join(current, child.name);
+        const relative = `${relativePrefix}${child.name}`;
+        if (child.isDirectory()) await visit(full, `${relative}/`);
+        else if (
+          claim.extensions.some((extension) =>
+            child.name.toLowerCase().endsWith(extension.toLowerCase()),
+          )
+        ) {
+          entries.push({
+            full,
+            relative: `${claim.directory}${relative}`,
+          });
+        }
+      }
+    };
+
+    await visit(directory, "");
+
+    for (const entry of entries) {
+      if (
+        target.files.has(entry.relative) ||
+        Object.hasOwn(manifest.files, entry.relative) ||
+        pending === entry.relative
+      ) {
+        continue;
+      }
+
+      const identity = frontmatterIdentity(
+        await readFile(entry.full),
+        claim.field,
+      );
+      if (identity && expected.has(identity.toLowerCase())) {
+        throw Error(
+          `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`,
+        );
+      }
+    }
+  }
+}
+
 async function prepareTarget(
   target: RenderTarget,
   root: string,
@@ -84,6 +272,8 @@ async function prepareTarget(
   for (const name of recorded) {
     await assertSafeDestination(root, name, allowedPaths, writable);
   }
+
+  await assertNoIdentityCollision(physicalTarget, manifest);
 
   return { target: physicalTarget, manifest };
 }

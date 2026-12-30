@@ -9,7 +9,8 @@ export const help = `Usage:
 
 A complete local checkout is used when present; otherwise files are fetched from
 BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-Copilot is the only implemented harness. Private repositories are not supported.`;
+Implemented harnesses are copilot and claude-code; --harness defaults to
+copilot. Private repositories are not supported.`;
 
 export type ParsedArgs = { command: "help" } | CliOptions;
 

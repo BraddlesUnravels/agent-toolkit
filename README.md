@@ -1,12 +1,12 @@
-# Agent Toolkit — GitHub Copilot CLI Agents, Skills & Instructions
+# Agent Toolkit — Coding Agents, Skills & Standards
 
-Portable engineering guidance for **GitHub Copilot CLI**: custom coding agents, on-demand agent skills and modular coding instructions. Install at user or repository scope with a standalone Node.js script—**no Git clone or npm dependencies required**.
+Portable engineering guidance for **GitHub Copilot CLI** and **Claude Code**: custom coding agents, on-demand agent skills and modular coding standards. Install at user or repository scope with a standalone Node.js script—**no Git clone or npm dependencies required**.
 
-The toolkit aims to improve code quality and agent behaviour without loading every rule into every task. GitHub Copilot CLI is the supported harness; other coding-assistant adapters are a future possibility, not a current feature.
+The toolkit aims to improve code quality and agent behaviour without loading every rule into every task. The canonical components compile into native files for each supported harness.
 
 ## Quick start (no clone)
 
-Requires Node.js 24 LTS or newer and GitHub Copilot CLI for use after installation. Review the installer before running it. Contributors: see [docs/development.md](docs/development.md); `scripts/install.mjs` is generated from `src/`.
+Requires Node.js 24 LTS or newer and the selected coding CLI for use after installation. Review the installer before running it. Contributors: see [docs/development.md](docs/development.md); `scripts/install.mjs` is generated from `src/`.
 
 Download the installer:
 
@@ -35,9 +35,9 @@ node install.mjs install --scope project --repo /absolute/path/to/project
 
 The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_TAG_OR_SHA`. Private repositories are unsupported.
 
-`--harness` defaults to `copilot`. Copilot is the only implemented harness in
-Stage 02; selecting `claude-code` or `codex` reports an unsupported adapter and
-makes no changes.
+`--harness` defaults to `copilot`. Pass `--harness claude-code` for native
+Claude agents, rules and skills. Selecting `codex` reports an unsupported
+adapter and makes no changes.
 
 Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
 
@@ -55,24 +55,32 @@ Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` 
 - **Relevant context, not blanket instructions:** Use file-scoped instructions and on-demand skills where appropriate.
 - **Agents only when justified:** Add a distinct agent for a real responsibility, authority, toolset or context boundary.
 - **Preserve review independence:** Keep security, review and verification boundaries meaningful.
-- **One canonical source:** Maintain agents and standards in directory-per-component form; compile them into Copilot-native files for installation.
+- **One canonical source:** Maintain agents and standards in directory-per-component form; compile them into harness-native files for installation.
 
 See [authoring principles](AUTHORING_PRINCIPLES.md), the
 [canonical format](docs/canonical-format.md) and the
 [adapter architecture](docs/adapters/architecture.md). This material is
 maintenance guidance, not an always-on runtime instruction.
 
-The Application Security Engineer inherits the assessment tools available to its Copilot session rather than relying on a closed tool allowlist. It must report browser-dependent checks as untested when no browser tooling is available and must not use inherited write-capable tools to modify the candidate application.
+The Application Security Engineer inherits the assessment tools available in
+the selected harness rather than relying on a closed tool allowlist. It must
+report browser-dependent checks as untested when no browser tooling is
+available and must not use inherited write-capable tools to modify the candidate
+application.
 
 ## Installation destinations
 
-| Component | User scope | Project scope |
-| --- | --- | --- |
-| Agents | `~/.copilot/agents/` | `.github/agents/` |
-| Skills | `~/.copilot/skills/` | `.github/skills/` |
-| Instructions | `~/.copilot/instructions/` | `.github/instructions/` |
+| Harness | Agents | Skills | Rules/instructions |
+| --- | --- | --- | --- |
+| Copilot user | `~/.copilot/agents/` | `~/.copilot/skills/` | `~/.copilot/instructions/` |
+| Copilot project | `.github/agents/` | `.github/skills/` | `.github/instructions/` |
+| Claude Code user | `~/.claude/agents/` | `~/.claude/skills/` | `~/.claude/rules/agent-toolkit/` |
+| Claude Code project | `.claude/agents/` | `.claude/skills/` | `.claude/rules/agent-toolkit/` |
 
-The installer respects `COPILOT_HOME` and follows a symlinked Copilot home to its physical directory. Nested instruction directories are retained. It does not overwrite `copilot-instructions.md` or alter Copilot credentials, configuration or permissions.
+The installer respects `COPILOT_HOME` and `CLAUDE_CONFIG_DIR` and follows a
+symlinked configuration root to its physical directory. It refuses equivalent
+Copilot and Claude user roots. It does not overwrite `copilot-instructions.md`,
+`CLAUDE.md`, `AGENTS.md`, settings, credentials or permission configuration.
 
 Avoid installing the same instructions at both user and project scope without reviewing duplication: Copilot can combine applicable instructions from both scopes.
 

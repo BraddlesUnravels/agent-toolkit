@@ -14,7 +14,11 @@ export async function resolveTargetRoot(
   options: Pick<RootRequest, "scope" | "repo">,
   environment: Pick<RootRequest, "env" | "homeDirectory">,
 ): Promise<string> {
-  const { root, requiredDirectory } = adapter.locateRoot({
+  const {
+    root,
+    requiredDirectory,
+    conflictingRoots = [],
+  } = adapter.locateRoot({
     scope: options.scope,
     repo: options.repo,
     ...environment,
@@ -27,5 +31,16 @@ export async function resolveTargetRoot(
     throw Error(`Repository directory does not exist: ${requiredDirectory}`);
   }
 
-  return physicalDirectory(root);
+  const physicalRoot = await physicalDirectory(root);
+
+  for (const conflictingRoot of conflictingRoots) {
+    const physicalConflict = await physicalDirectory(conflictingRoot);
+    if (physicalConflict.toLowerCase() === physicalRoot.toLowerCase()) {
+      throw Error(
+        `Claude Code and Copilot user roots resolve to the same directory: ${physicalRoot}`,
+      );
+    }
+  }
+
+  return physicalRoot;
 }

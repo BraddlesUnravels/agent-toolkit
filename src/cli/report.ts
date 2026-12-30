@@ -58,7 +58,7 @@ export function presentReport(
   if (!options.dryRun && !inspecting) {
     out.push(
       `${options.command} complete ` +
-        "(filesystem checks only; validate Copilot discovery separately).",
+        `(filesystem checks only; validate ${report.harness} discovery separately).`,
     );
   }
 
