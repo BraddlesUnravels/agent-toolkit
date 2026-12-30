@@ -490,13 +490,22 @@ Prefer a single installation scope unless distribution requirements justify both
 - Brace syntax requires representative runtime probes until the CLI documents it.
 - Skill and agent descriptions support routing but do not guarantee selection.
 - Filesystem verification does not establish runtime activation.
-- `scripts/copilot/paths.mjs` remains an unreferenced scaffold module while
-  its ownership is undecided. Adopt it as the canonical installer path helper
-  or remove it in a separate, deliberate change.
 - Copilot CLI behaviour may change between versions.
 - The toolkit currently supports GitHub Copilot CLI only.
 
 Future harness adapters should preserve the underlying engineering guidance while translating platform-specific discovery and activation metadata.
+
+Stage 02 records these separately in each renderer's compatibility report:
+
+| Phase | Meaning |
+| --- | --- |
+| `render` | Native paths and bytes were generated from ToolkitIR. |
+| `discover` | The harness recognizes installed components. |
+| `activate` | A relevant component is actually loaded or selected. |
+| `enforce` | Native harness behavior enforces the represented tool or policy semantics. |
+
+Copilot rendering now reports each phase explicitly but runtime discovery,
+activation and enforcement remain unverified until representative checks run.
 
 ## References
 

@@ -1,6 +1,6 @@
 # GitHub Copilot CLI adapter
 
-**Status:** implemented for Stage 01.
+**Status:** implemented and preserved by Stage 02.
 
 Copilot is the first adapter over `ToolkitIR v1`. The compiler owns canonical
 metadata and the adapter owns Copilot metadata, filenames and paths. See
@@ -60,6 +60,12 @@ The adapter intentionally preserves:
 - Local and public archive sources.
 - One-file `curl` distribution.
 
+Stage 02 wraps the same native bytes in the common
+[`render()` contract](architecture.md). Copilot reports translated/native render
+semantics and explicitly marks runtime discovery, activation and tool
+enforcement as unverified. The compatibility report does not weaken the
+Copilot manifest or output goldens.
+
 ## Verification boundary
 
 The installer verifies files, not model behaviour. `verify` means that recorded
@@ -69,6 +75,10 @@ component, applied a standard, selected a skill or invoked an agent.
 Discovery and model-selection checks remain runtime observations. Stage 01 does
 not claim automatic routing or tool enforcement beyond the generated Copilot
 metadata and available local CLI evidence.
+
+`--harness` defaults to `copilot`. Naming `copilot` explicitly is equivalent.
+`claude-code` and `codex` are rejected as unsupported until their respective
+stages add trusted renderers.
 
 ## Tests
 

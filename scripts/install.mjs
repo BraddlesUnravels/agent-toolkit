@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import {
+  access,
   link,
   lstat,
   mkdir,
@@ -23,6 +25,20 @@ const DEFAULT_REF = "main";
 const MANIFEST = ".agent-toolkit/manifest.json";
 const SHA256 = /^[a-f0-9]{64}$/;
 const COMPONENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const COMPATIBILITY_STATES = new Set([
+  "native",
+  "translated",
+  "degraded",
+  "unsupported",
+  "unverified",
+]);
+const COMPATIBILITY_PHASES = new Set([
+  "render",
+  "discover",
+  "activate",
+  "enforce",
+]);
+const COPILOT_ALLOWED_PATHS = ["agents/", "skills/", "instructions/"];
 const CAPABILITIES = new Set([
   "read",
   "search",
@@ -80,16 +96,54 @@ const SKILL_METADATA_KEYS = new Set([
  *   standards: ToolkitStandard[],
  *   skills: ToolkitSkill[]
  * }} ToolkitIR
+ * @typedef {{
+ *   component: { kind: "agent" | "standard" | "skill", id: string },
+ *   requirement: "discovery" | "activation" | "enforcement",
+ *   detail: string
+ * }} ActivationRequirement
+ * @typedef {{
+ *   component: { kind: "agent" | "standard" | "skill", id: string },
+ *   features: Array<{
+ *     feature: string,
+ *     phase: "render" | "discover" | "activate" | "enforce",
+ *     required: boolean,
+ *     acknowledgement: "not-required" | "permitted" | "forbidden"
+ *   }>
+ * }} CompatibilityCoverage
+ * @typedef {{
+ *   component: { kind: "agent" | "standard" | "skill", id: string },
+ *   feature: string,
+ *   state: "native" | "translated" | "degraded" | "unsupported" | "unverified",
+ *   phase: "render" | "discover" | "activate" | "enforce",
+ *   required: boolean,
+ *   acknowledgement: "not-required" | "permitted" | "forbidden",
+ *   detail: string
+ * }} CompatibilityDiagnostic
+ * @typedef {{
+ *   id: string,
+ *   root: string,
+ *   allowedPaths: string[],
+ *   files: Map<string, Buffer>,
+ *   resources: Set<string>,
+ *   protectedPaths?: string[]
+ * }} RenderTarget
+ * @typedef {{
+ *   harness: string,
+ *   targets: RenderTarget[],
+ *   coverage: CompatibilityCoverage[],
+ *   activationRequirements: ActivationRequirement[],
+ *   compatibility: CompatibilityDiagnostic[]
+ * }} RenderResult
  */
 
 const help = `Usage:
-  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--dry-run]
-  node install.mjs install --scope user|project [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run]
-  node install.mjs status|verify|uninstall --scope user|project [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
+  node install.mjs status|verify|uninstall --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
 
 A complete local checkout is used when present; otherwise files are fetched from
 BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-Private repositories are not supported.`;
+Copilot is the only implemented harness. Private repositories are not supported.`;
 
 function parseArgs(argv) {
   const [command, ...args] = argv;
@@ -102,14 +156,29 @@ function parseArgs(argv) {
     throw Error(help);
   }
 
-  const options = { command, dryRun: false };
+  const options = {
+    command,
+    dryRun: false,
+    harness: "copilot",
+    acceptDegraded: false,
+  };
+  const supplied = new Set();
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
 
+    if (supplied.has(arg)) {
+      throw Error(`Duplicate argument: ${arg}`);
+    }
+    supplied.add(arg);
+
     if (arg === "--dry-run") {
       options.dryRun = true;
-    } else if (["--scope", "--repo", "--github", "--ref"].includes(arg)) {
+    } else if (arg === "--accept-degraded") {
+      options.acceptDegraded = true;
+    } else if (
+      ["--scope", "--repo", "--github", "--ref", "--harness"].includes(arg)
+    ) {
       const value = args[++i];
 
       if (!value || value.startsWith("--")) {
@@ -117,11 +186,6 @@ function parseArgs(argv) {
       }
 
       const key = arg === "--ref" ? "ref" : arg.slice(2);
-
-      if (options[key] !== undefined) {
-        throw Error(`Duplicate argument: ${arg}`);
-      }
-
       options[key] = value;
     } else {
       throw Error(`Unknown argument: ${arg}`);
@@ -146,6 +210,10 @@ function parseArgs(argv) {
 
   if (options.dryRun && !["install", "uninstall"].includes(command)) {
     throw Error("--dry-run only applies to install/uninstall");
+  }
+
+  if (options.acceptDegraded && command !== "install") {
+    throw Error("--accept-degraded only applies to install");
   }
 
   if (options.command !== "install" && (options.github || options.ref)) {
@@ -241,9 +309,9 @@ async function targetRoot(options) {
 function managedPath(name) {
   if (
     typeof name !== "string" ||
-    !/^(agents|skills|instructions)\//.test(name) ||
+    !/^[^\0]+$/.test(name) ||
     name.includes("\\") ||
-    name.includes("\0") ||
+    name.startsWith("/") ||
     name
       .split("/")
       .some(
@@ -256,8 +324,13 @@ function managedPath(name) {
   return name;
 }
 
-async function destination(root, relative) {
-  if (relative !== MANIFEST) managedPath(relative);
+async function destination(root, relative, allowedPaths = COPILOT_ALLOWED_PATHS) {
+  if (relative !== MANIFEST) {
+    managedPath(relative);
+    if (!allowedPaths.some((prefix) => relative.startsWith(prefix))) {
+      throw Error(`Path is outside the adapter's allowed paths: ${relative}`);
+    }
+  }
 
   const full = path.resolve(root, ...relative.split("/"));
   let cursor = path.parse(full).root;
@@ -1416,23 +1489,269 @@ function addRenderedFile(files, name, bytes) {
   files.set(name, Buffer.from(bytes));
 }
 
+function compatibility(
+  reports,
+  component,
+  feature,
+  state,
+  phase,
+  {
+    required = false,
+    acknowledgement = "not-required",
+    detail,
+  },
+) {
+  reports.push({
+    component: { ...component },
+    feature,
+    state,
+    phase,
+    required,
+    acknowledgement,
+    detail,
+  });
+}
+
+function copilotCompatibility(ir) {
+  const reports = [];
+
+  for (const agent of ir.agents) {
+    const component = { kind: "agent", id: agent.id };
+    compatibility(
+      reports,
+      component,
+      "agent-definition",
+      "translated",
+      "render",
+      { required: true, detail: "Native Copilot agent metadata and body." },
+    );
+    compatibility(
+      reports,
+      component,
+      "tool-policy",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail:
+          agent.tools.mode === "inherit"
+            ? "No tool restriction is emitted for inherited tools."
+            : "Neutral capabilities are translated to Copilot tool aliases.",
+      },
+    );
+    compatibility(
+      reports,
+      component,
+      "invocation-policy",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "Automatic and explicit invocation flags are translated.",
+      },
+    );
+    compatibility(
+      reports,
+      component,
+      "instruction-inheritance",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "Inherited instructions are represented by Copilot metadata.",
+      },
+    );
+    compatibility(
+      reports,
+      component,
+      "discovery",
+      "unverified",
+      "discover",
+      { detail: "Filesystem output does not prove Copilot discovery." },
+    );
+    compatibility(
+      reports,
+      component,
+      "invocation",
+      "unverified",
+      "activate",
+      { detail: "Automatic model selection remains runtime-dependent." },
+    );
+    compatibility(
+      reports,
+      component,
+      "tool-enforcement",
+      "unverified",
+      "enforce",
+      { detail: "Native tool metadata is not a security sandbox." },
+    );
+  }
+
+  for (const standard of ir.standards) {
+    const component = { kind: "standard", id: standard.id };
+    compatibility(
+      reports,
+      component,
+      "standard-definition",
+      "native",
+      "render",
+      { required: true, detail: "Authored standard body is preserved." },
+    );
+    compatibility(
+      reports,
+      component,
+      "path-activation",
+      standard.activation.kind === "global" ? "native" : "translated",
+      "render",
+      {
+        required: true,
+        detail:
+          standard.activation.kind === "global"
+            ? "Global activation omits native path metadata."
+            : "Canonical globs are emitted as ordered Copilot applyTo metadata.",
+      },
+    );
+    compatibility(
+      reports,
+      component,
+      "discovery",
+      "unverified",
+      "discover",
+      { detail: "Filesystem output does not prove Copilot instruction discovery." },
+    );
+    compatibility(
+      reports,
+      component,
+      "activation",
+      "unverified",
+      "activate",
+      {
+        detail: "Path applicability and actual prompt loading require runtime checks.",
+      },
+    );
+  }
+
+  for (const skill of ir.skills) {
+    const component = { kind: "skill", id: skill.name };
+    compatibility(
+      reports,
+      component,
+      "skill-definition",
+      "native",
+      "render",
+      { required: true, detail: "Skill principal and resources are copied byte-for-byte." },
+    );
+    compatibility(
+      reports,
+      component,
+      "discovery",
+      "unverified",
+      "discover",
+      { detail: "Filesystem output does not prove Copilot skill discovery." },
+    );
+    compatibility(
+      reports,
+      component,
+      "selection",
+      "unverified",
+      "activate",
+      { detail: "Skill selection remains model- and context-dependent." },
+    );
+  }
+
+  return reports;
+}
+
+function copilotCoverage(ir) {
+  return copilotCompatibility(ir).map((report) => ({
+    component: { ...report.component },
+    feature: report.feature,
+    phase: report.phase,
+    required: report.required,
+    acknowledgement: report.acknowledgement,
+  })).reduce((coverage, entry) => {
+    const found = coverage.find(
+      (item) =>
+        item.component.kind === entry.component.kind &&
+        item.component.id === entry.component.id,
+    );
+
+    if (found) {
+      found.features.push({
+        feature: entry.feature,
+        phase: entry.phase,
+        required: entry.required,
+        acknowledgement: entry.acknowledgement,
+      });
+    } else {
+      coverage.push({
+        component: entry.component,
+        features: [
+          {
+            feature: entry.feature,
+            phase: entry.phase,
+            required: entry.required,
+            acknowledgement: entry.acknowledgement,
+          },
+        ],
+      });
+    }
+
+    return coverage;
+  }, []);
+}
+
+function copilotActivationRequirements(ir) {
+  return [
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "discovery",
+      detail: "Start a fresh Copilot session and inspect /agent discovery.",
+    })),
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "activation",
+      detail:
+        "Explicit selection or model-driven delegation is required; invocation is not guaranteed.",
+    })),
+    ...ir.standards.map((standard) => ({
+      component: { kind: "standard", id: standard.id },
+      requirement: "activation",
+      detail:
+        standard.activation.kind === "global"
+          ? "A fresh session must discover the global standard."
+          : "A file must match the emitted applyTo metadata in the harness.",
+    })),
+    ...ir.skills.map((skill) => ({
+      component: { kind: "skill", id: skill.name },
+      requirement: "activation",
+      detail:
+        "The skill must be discovered and selected for a relevant task; use /skills reload after updates.",
+    })),
+  ];
+}
+
 /**
  * Render validated Toolkit IR as native GitHub Copilot CLI files.
  * This adapter is pure: it performs no I/O and never parses canonical metadata.
  *
  * @param {ToolkitIR} ir
- * @param {{ sourceRevision?: string }} [context]
- * @returns {{ files: Map<string, Buffer>, diagnostics: string[] }}
+ * @param {{
+ *   root?: string,
+ *   targetId?: string,
+ *   sourceRevision?: string,
+ *   allowedPaths?: string[],
+ *   protectedPaths?: string[]
+ * }} [context]
+ * @returns {RenderResult & { files: Map<string, Buffer>, diagnostics: string[] }}
  */
 export function renderCopilot(ir, context = {}) {
   if (!isRecord(ir) || ir.version !== 1) {
     throw Error("Copilot adapter requires ToolkitIR v1");
   }
 
-  void context;
-
   const files = new Map();
-  const diagnostics = [];
+  const resources = new Set();
 
   for (const agent of ir.agents) {
     addRenderedFile(
@@ -1447,6 +1766,7 @@ export function renderCopilot(ir, context = {}) {
         `agents/${agent.id}/${resource.path}`,
         resource.bytes,
       );
+      resources.add(`agents/${agent.id}/${resource.path}`);
     }
   }
 
@@ -1468,6 +1788,7 @@ export function renderCopilot(ir, context = {}) {
         `${prefix}/${standard.id}/${resource.path}`,
         resource.bytes,
       );
+      resources.add(`${prefix}/${standard.id}/${resource.path}`);
     }
   }
 
@@ -1477,19 +1798,333 @@ export function renderCopilot(ir, context = {}) {
 
     for (const resource of skill.resources) {
       addRenderedFile(files, `${root}/${resource.path}`, resource.bytes);
+      resources.add(`${root}/${resource.path}`);
     }
   }
 
-  return { files, diagnostics };
+  const compatibility = copilotCompatibility(ir);
+  const targets = [
+    {
+      id: context.targetId ?? "copilot",
+      root: context.root ?? ".",
+      allowedPaths: [...(context.allowedPaths ?? COPILOT_ALLOWED_PATHS)],
+      files,
+      resources,
+      protectedPaths: [...(context.protectedPaths ?? [])],
+    },
+  ];
+
+  return {
+    harness: "copilot",
+    targets,
+    coverage: copilotCoverage(ir),
+    activationRequirements: copilotActivationRequirements(ir),
+    compatibility,
+    files,
+    diagnostics: [],
+  };
 }
 
-function validateSources(source) {
+/**
+ * Select a built-in pure renderer without a plugin or remote adapter loader.
+ *
+ * @param {ToolkitIR} ir
+ * @param {{
+ *   harness?: string,
+ *   root?: string,
+ *   targetId?: string,
+ *   sourceRevision?: string
+ * }} [context]
+ * @returns {RenderResult}
+ */
+export function render(ir, context = {}) {
+  const harness = context.harness ?? "copilot";
+
+  if (harness !== "copilot") {
+    throw Error(
+      `Unsupported harness "${harness}"; Stage 02 implements only copilot`,
+    );
+  }
+
+  return renderCopilot(ir, context);
+}
+
+export function validateRenderResult(
+  result,
+  { requireCompatibility = true } = {},
+) {
+  if (!isRecord(result) || typeof result.harness !== "string") {
+    throw Error("Invalid render result");
+  }
+
+  if (!Array.isArray(result.targets) || !result.targets.length) {
+    throw Error("Render result requires at least one target");
+  }
+
+  if (
+    requireCompatibility &&
+    !Array.isArray(result.activationRequirements)
+  ) {
+    throw Error("Render result requires activation requirements");
+  }
+
+  if (requireCompatibility && !Array.isArray(result.compatibility)) {
+    throw Error("Render result requires a compatibility report");
+  }
+
+  if (
+    requireCompatibility &&
+    (!Array.isArray(result.coverage) || !result.coverage.length)
+  ) {
+    throw Error("Render result requires component compatibility coverage");
+  }
+
+  const targetIds = new Set();
+
+  for (const target of result.targets) {
+    if (
+      !isRecord(target) ||
+      typeof target.id !== "string" ||
+      !target.id ||
+      typeof target.root !== "string" ||
+      !Array.isArray(target.allowedPaths) ||
+      !target.allowedPaths.length ||
+      !(target.files instanceof Map) ||
+      !(target.resources instanceof Set)
+    ) {
+      throw Error("Invalid rendered target");
+    }
+
+    if (
+      target.protectedPaths !== undefined &&
+      (!Array.isArray(target.protectedPaths) ||
+        target.protectedPaths.some((name) => typeof name !== "string"))
+    ) {
+      throw Error("Invalid protected target paths");
+    }
+    for (const protectedPath of target.protectedPaths ?? []) {
+      managedPath(protectedPath);
+    }
+
+    if (targetIds.has(target.id)) {
+      throw Error(`Duplicate rendered target ID: ${target.id}`);
+    }
+    targetIds.add(target.id);
+
+    const allowedPaths = target.allowedPaths.map((prefix) => {
+      if (typeof prefix !== "string" || !prefix.endsWith("/")) {
+        throw Error(`Invalid allowed path prefix: ${String(prefix)}`);
+      }
+      managedPath(prefix.slice(0, -1));
+      return prefix;
+    });
+
+    const folded = new Map();
+
+    for (const [name, bytes] of target.files) {
+      managedPath(name);
+
+      if (!allowedPaths.some((prefix) => name.startsWith(prefix))) {
+        throw Error(`Rendered path is outside target allowlist: ${name}`);
+      }
+
+      if (!Buffer.isBuffer(bytes)) {
+        throw Error(`Rendered target is not bytes: ${name}`);
+      }
+
+      const key = name.toLowerCase();
+      if (folded.has(key)) {
+        throw Error(
+          `Case-colliding rendered targets: ${folded.get(key)} and ${name}`,
+        );
+      }
+      folded.set(key, name);
+    }
+
+    for (const name of target.resources) {
+      if (!target.files.has(name)) {
+        throw Error(`Rendered resource is not in target files: ${name}`);
+      }
+    }
+  }
+
+  if (!requireCompatibility) return result;
+
+  const declaredCoverage = new Map();
+  const components = new Map();
+
+  for (const coverage of result.coverage) {
+    if (
+      !isRecord(coverage) ||
+      !isRecord(coverage.component) ||
+      !["agent", "standard", "skill"].includes(coverage.component.kind) ||
+      typeof coverage.component.id !== "string" ||
+      !Array.isArray(coverage.features) ||
+      !coverage.features.length
+    ) {
+      throw Error("Invalid component compatibility coverage");
+    }
+
+    const componentKey =
+      `${coverage.component.kind}:${coverage.component.id}`;
+    if (components.has(componentKey)) {
+      throw Error(`Duplicate component coverage: ${componentKey}`);
+    }
+    components.set(componentKey, coverage.component);
+
+    let hasRender = false;
+
+    for (const feature of coverage.features) {
+      if (
+        !isRecord(feature) ||
+        typeof feature.feature !== "string" ||
+        !COMPATIBILITY_PHASES.has(feature.phase) ||
+        typeof feature.required !== "boolean" ||
+        !["not-required", "permitted", "forbidden"].includes(
+          feature.acknowledgement,
+        )
+      ) {
+        throw Error(`Invalid feature coverage: ${componentKey}`);
+      }
+
+      if (feature.phase === "render") hasRender = true;
+
+      const featureKey =
+        `${componentKey}:${feature.feature}:${feature.phase}`;
+      if (declaredCoverage.has(featureKey)) {
+        throw Error(`Duplicate feature coverage: ${featureKey}`);
+      }
+      declaredCoverage.set(featureKey, feature);
+    }
+
+    if (!hasRender) {
+      throw Error(`Component coverage requires a render feature: ${componentKey}`);
+    }
+  }
+
+  for (const requirement of result.activationRequirements) {
+    if (
+      !isRecord(requirement) ||
+      !isRecord(requirement.component) ||
+      !["agent", "standard", "skill"].includes(requirement.component.kind) ||
+      typeof requirement.component.id !== "string" ||
+      !["discovery", "activation", "enforcement"].includes(
+        requirement.requirement,
+      ) ||
+      typeof requirement.detail !== "string"
+    ) {
+      throw Error("Invalid activation requirement");
+    }
+
+    const componentKey =
+      `${requirement.component.kind}:${requirement.component.id}`;
+    if (!components.has(componentKey)) {
+      throw Error(`Activation requirement has no component coverage: ${componentKey}`);
+    }
+  }
+
+  const coveredActivation = new Set(
+    result.activationRequirements.map(
+      (requirement) =>
+        `${requirement.component.kind}:${requirement.component.id}`,
+    ),
+  );
+  for (const componentKey of components.keys()) {
+    if (!coveredActivation.has(componentKey)) {
+      throw Error(`Component has no activation requirement: ${componentKey}`);
+    }
+  }
+
+  const reportedCoverage = new Map();
+  for (const report of result.compatibility) {
+    if (
+      !isRecord(report) ||
+      !isRecord(report.component) ||
+      !["agent", "standard", "skill"].includes(report.component.kind) ||
+      typeof report.component.id !== "string" ||
+      typeof report.feature !== "string" ||
+      !COMPATIBILITY_STATES.has(report.state) ||
+      !COMPATIBILITY_PHASES.has(report.phase) ||
+      typeof report.required !== "boolean" ||
+      !["not-required", "permitted", "forbidden"].includes(
+        report.acknowledgement,
+      ) ||
+      typeof report.detail !== "string"
+    ) {
+      throw Error("Invalid compatibility diagnostic");
+    }
+
+    const componentKey = `${report.component.kind}:${report.component.id}`;
+    const featureKey = `${componentKey}:${report.feature}:${report.phase}`;
+    const expected = declaredCoverage.get(featureKey);
+
+    if (!expected) {
+      throw Error(`Compatibility diagnostic is not covered: ${featureKey}`);
+    }
+    if (reportedCoverage.has(featureKey)) {
+      throw Error(`Duplicate compatibility diagnostic: ${featureKey}`);
+    }
+    if (
+      expected.required !== report.required ||
+      expected.acknowledgement !== report.acknowledgement
+    ) {
+      throw Error(`Compatibility diagnostic conflicts with coverage: ${featureKey}`);
+    }
+    reportedCoverage.set(featureKey, report);
+  }
+
+  for (const featureKey of declaredCoverage.keys()) {
+    if (!reportedCoverage.has(featureKey)) {
+      throw Error(`Missing compatibility diagnostic: ${featureKey}`);
+    }
+  }
+
+  return result;
+}
+
+export function assertCompatibilityPolicy(
+  result,
+  { acceptDegraded = false } = {},
+) {
+  validateRenderResult(result);
+
+  for (const report of result.compatibility) {
+    if (report.state === "unsupported" && report.required) {
+      throw Error(
+        `Unsupported required semantic: ${report.component.kind} ` +
+          `${report.component.id} / ${report.feature} / ${report.phase}`,
+      );
+    }
+
+    if (report.state !== "degraded" || !report.required) continue;
+
+    if (report.acknowledgement !== "permitted") {
+      throw Error(
+        `Degraded required semantic cannot be acknowledged: ` +
+          `${report.component.kind} ${report.component.id} / ${report.feature}`,
+      );
+    }
+
+    if (!acceptDegraded) {
+      throw Error(
+        `Degraded required semantics require --accept-degraded: ` +
+          `${report.component.kind} ${report.component.id} / ${report.feature}`,
+      );
+    }
+  }
+
+  return result;
+}
+
+function validateSources(source, renderContext = {}) {
   const ir = compileToolkit(source.files, {
     revision: source.revision,
     expectedCounts: { agents: 3, standards: 15, skills: 6 },
   });
 
-  const rendered = renderCopilot(ir, {
+  const rendered = render(ir, {
+    ...renderContext,
+    harness: "copilot",
     sourceRevision: source.revision,
   });
 
@@ -1497,11 +2132,30 @@ function validateSources(source) {
     console.warn(`DIAGNOSTIC ${diagnostic}`);
   }
 
-  return rendered.files;
+  return rendered;
 }
 
-async function installedHash(root, name) {
-  const file = await destination(root, name);
+function isProtectedPath(target, name) {
+  const basename = path.posix.basename(name).toLowerCase();
+  if (
+    ["agents.md", "claude.md", "settings"].includes(basename) ||
+    basename.startsWith("settings.")
+  ) {
+    return true;
+  }
+
+  return (target.protectedPaths ?? []).some(
+    (protectedPath) =>
+      name === protectedPath || name.startsWith(`${protectedPath}/`),
+  );
+}
+
+async function installedHash(target, name) {
+  const file = await destination(
+    target.root,
+    name,
+    target.allowedPaths,
+  );
   const info = await statOrNull(file);
 
   if (!info) return null;
@@ -1513,8 +2167,8 @@ async function installedHash(root, name) {
   return sha256(await readFile(file));
 }
 
-async function readManifest(root) {
-  const file = await destination(root, MANIFEST);
+async function readManifest(target) {
+  const file = await destination(target.root, MANIFEST);
 
   if (!(await statOrNull(file))) {
     return { version: 1, files: {}, pending: null };
@@ -1531,21 +2185,55 @@ async function readManifest(root) {
     throw Error("Invalid ownership manifest");
   }
 
+  const foldedFiles = new Map();
+
   for (const [name, digest] of Object.entries(value.files)) {
     managedPath(name);
+
+    if (!target.allowedPaths.some((prefix) => name.startsWith(prefix))) {
+      throw Error(`Manifest path is outside target allowlist: ${name}`);
+    }
+
+    if (isProtectedPath(target, name)) {
+      throw Error(`Manifest claims a protected path: ${name}`);
+    }
 
     if (!SHA256.test(digest)) {
       throw Error(`Invalid manifest hash: ${name}`);
     }
+
+    const folded = name.toLowerCase();
+    if (foldedFiles.has(folded)) {
+      throw Error(
+        `Case-colliding manifest paths: ${foldedFiles.get(folded)} and ${name}`,
+      );
+    }
+    foldedFiles.set(folded, name);
   }
 
   if (value.pending) {
     managedPath(value.pending.path);
 
     if (
+      !target.allowedPaths.some((prefix) =>
+        value.pending.path.startsWith(prefix),
+      )
+    ) {
+      throw Error(
+        `Pending manifest path is outside target allowlist: ${value.pending.path}`,
+      );
+    }
+
+    if (isProtectedPath(target, value.pending.path)) {
+      throw Error(`Pending manifest claims a protected path: ${value.pending.path}`);
+    }
+
+    if (
       !["write", "delete"].includes(value.pending.action) ||
       (value.pending.before !== null && !SHA256.test(value.pending.before)) ||
-      (value.pending.after !== null && !SHA256.test(value.pending.after))
+      (value.pending.after !== null && !SHA256.test(value.pending.after)) ||
+      (value.pending.action === "write" && value.pending.after === null) ||
+      (value.pending.action === "delete" && value.pending.after !== null)
     ) {
       throw Error("Invalid pending operation");
     }
@@ -1580,39 +2268,279 @@ async function atomicWrite(file, bytes) {
   }
 }
 
-async function saveManifest(root, manifest) {
+async function saveManifest(target, manifest) {
   await atomicWrite(
-    await destination(root, MANIFEST),
+    await destination(target.root, MANIFEST),
     Buffer.from(JSON.stringify(manifest, null, 2) + "\n"),
   );
 }
 
-async function resume(root, manifest) {
-  const { pending } = manifest;
-  if (!pending) return;
+async function assertNoCaseCollision(root, relative) {
+  const parts = relative.split("/");
+  let cursor = root;
 
-  const found = await installedHash(root, pending.path);
+  for (const part of parts) {
+    const info = await statOrNull(cursor);
+    if (!info) return;
+    if (!info.isDirectory()) return;
 
-  if (found === pending.after) {
-    if (pending.after === null) {
-      delete manifest.files[pending.path];
-    } else {
-      manifest.files[pending.path] = pending.after;
+    for (const entry of await readdir(cursor)) {
+      if (entry !== part && entry.toLowerCase() === part.toLowerCase()) {
+        throw Error(
+          `Case-colliding destination: ${path.join(cursor, entry)} and ${part}`,
+        );
+      }
     }
-  } else if (found !== pending.before) {
-    throw Error(`Interrupted operation conflict: ${pending.path}`);
-  }
 
-  manifest.pending = null;
-  await saveManifest(root, manifest);
+    cursor = path.join(cursor, part);
+  }
 }
 
-async function installPlan(root, manifest, sources) {
+async function assertWritable(root, relative) {
+  let cursor = path.dirname(path.join(root, ...relative.split("/")));
+
+  while (!(await statOrNull(cursor))) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      throw Error(`Cannot find writable ancestor for: ${relative}`);
+    }
+    cursor = parent;
+  }
+
+  const info = await lstat(cursor);
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw Error(`Writable ancestor is not a physical directory: ${cursor}`);
+  }
+
+  await access(cursor, fsConstants.W_OK);
+}
+
+async function assertExistingPathTopology(root, relative) {
+  const parts = relative.split("/");
+  let cursor = root;
+
+  for (let index = 0; index < parts.length; index++) {
+    cursor = path.join(cursor, parts[index]);
+    const info = await statOrNull(cursor);
+    if (!info) return;
+
+    if (info.isSymbolicLink()) {
+      throw Error(`Symlink inside destination: ${cursor}`);
+    }
+
+    const final = index === parts.length - 1;
+    if (!final && !info.isDirectory()) {
+      throw Error(`Non-directory destination ancestor: ${cursor}`);
+    }
+    if (final && !info.isFile()) {
+      throw Error(`Destination is not a file: ${cursor}`);
+    }
+  }
+}
+
+function pathContains(parent, child) {
+  const relative = path.relative(parent, child);
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  );
+}
+
+async function assertPlannedTopology(states) {
+  for (let index = 0; index < states.length; index++) {
+    for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
+      const left = states[index].target.root;
+      const right = states[otherIndex].target.root;
+
+      if (pathContains(left, right) || pathContains(right, left)) {
+        throw Error(`Overlapping target roots: ${left} and ${right}`);
+      }
+    }
+  }
+
+  const destinations = [];
+  for (const state of states) {
+    destinations.push({
+      target: state.target.id,
+      relative: MANIFEST,
+      full: path.join(state.target.root, ...MANIFEST.split("/")),
+    });
+
+    for (const [relative] of state.target.files) {
+      destinations.push({
+        target: state.target.id,
+        relative,
+        full: path.join(state.target.root, ...relative.split("/")),
+      });
+    }
+  }
+
+  for (let index = 0; index < destinations.length; index++) {
+    const left = destinations[index];
+    for (let otherIndex = index + 1; otherIndex < destinations.length; otherIndex++) {
+      const right = destinations[otherIndex];
+      const foldedLeft = left.full.toLowerCase();
+      const foldedRight = right.full.toLowerCase();
+
+      if (foldedLeft === foldedRight) {
+        throw Error(
+          `Colliding planned destinations: [${left.target}] ${left.relative} ` +
+            `and [${right.target}] ${right.relative}`,
+        );
+      }
+
+      const leftContainsRight = pathContains(
+        foldedLeft,
+        foldedRight,
+      );
+      const rightContainsLeft = pathContains(
+        foldedRight,
+        foldedLeft,
+      );
+      if (leftContainsRight || rightContainsLeft) {
+        throw Error(
+          `File/directory planned destination collision: ` +
+            `[${left.target}] ${left.relative} and ` +
+            `[${right.target}] ${right.relative}`,
+        );
+      }
+    }
+  }
+}
+
+async function prepareLifecycleTargets(
+  result,
+  { writable = false, requireCompatibility = true } = {},
+) {
+  validateRenderResult(result, { requireCompatibility });
+  const roots = new Map();
+  const states = [];
+
+  for (const target of result.targets) {
+    if (!path.isAbsolute(target.root)) {
+      throw Error(`Target root must be absolute: ${target.root}`);
+    }
+
+    const root = await physicalDirectory(target.root);
+    const rootKey = root.toLowerCase();
+    if (roots.has(rootKey)) {
+      throw Error(
+        `Rendered targets resolve to the same or case-colliding root: ` +
+          `${roots.get(rootKey)} and ${root}`,
+      );
+    }
+    roots.set(rootKey, root);
+
+    const physicalTarget = {
+      ...target,
+      root,
+      files: new Map(target.files),
+      resources: new Set(target.resources),
+      protectedPaths: [...(target.protectedPaths ?? [])],
+    };
+
+    for (const [name] of physicalTarget.files) {
+      managedPath(name);
+
+      if (isProtectedPath(physicalTarget, name)) {
+        throw Error(`Adapter attempted to manage a protected path: ${name}`);
+      }
+
+      await destination(root, name, physicalTarget.allowedPaths);
+      await assertNoCaseCollision(root, name);
+      await assertExistingPathTopology(root, name);
+      if (writable) await assertWritable(root, name);
+    }
+
+    await destination(root, MANIFEST);
+    await assertExistingPathTopology(root, MANIFEST);
+    if (writable) {
+      await assertWritable(root, MANIFEST);
+    }
+
+    const manifest = await readManifest(physicalTarget);
+    for (const name of Object.keys(manifest.files)) {
+      await destination(root, name, physicalTarget.allowedPaths);
+      await assertNoCaseCollision(root, name);
+      await assertExistingPathTopology(root, name);
+      if (writable) await assertWritable(root, name);
+    }
+    if (manifest.pending) {
+      await destination(
+        root,
+        manifest.pending.path,
+        physicalTarget.allowedPaths,
+      );
+      await assertNoCaseCollision(root, manifest.pending.path);
+      await assertExistingPathTopology(root, manifest.pending.path);
+      if (writable) await assertWritable(root, manifest.pending.path);
+    }
+
+    states.push({ target: physicalTarget, manifest });
+  }
+
+  await assertPlannedTopology(states);
+
+  return states;
+}
+
+async function recoveryPlan(states) {
+  const recoveries = [];
+
+  for (const state of states) {
+    const { pending } = state.manifest;
+    if (!pending) continue;
+
+    const found = await installedHash(state.target, pending.path);
+
+    if (found === pending.after) {
+      recoveries.push({ state, adopt: pending.after });
+    } else if (found === pending.before) {
+      recoveries.push({ state, adopt: undefined });
+    } else {
+      throw Error(
+        `Interrupted operation conflict on target ${state.target.id}: ` +
+          `${pending.path}`,
+      );
+    }
+  }
+
+  return recoveries;
+}
+
+function reconcileRecovery(recoveries) {
+  for (const { state, adopt } of recoveries) {
+    const { pending } = state.manifest;
+    if (!pending) continue;
+
+    if (adopt !== undefined) {
+      if (adopt === null) {
+        delete state.manifest.files[pending.path];
+      } else {
+        state.manifest.files[pending.path] = adopt;
+      }
+    }
+
+    state.manifest.pending = null;
+  }
+}
+
+async function persistRecovery(recoveries) {
+  for (const { state } of recoveries) {
+    await saveManifest(state.target, state.manifest);
+  }
+}
+
+async function installPlan(state) {
+  const { target, manifest } = state;
+  const sources = target.files;
   const actions = [];
   const conflicts = [];
 
   for (const [name, bytes] of sources) {
-    const before = await installedHash(root, name);
+    const before = await installedHash(target, name);
     const owned = manifest.files[name] ?? null;
     const after = sha256(bytes);
 
@@ -1634,7 +2562,7 @@ async function installPlan(root, manifest, sources) {
   for (const [name, owned] of Object.entries(manifest.files)) {
     if (sources.has(name)) continue;
 
-    const before = await installedHash(root, name);
+    const before = await installedHash(target, name);
 
     if (before !== null && before !== owned) {
       conflicts.push(`${name}: modified; cannot remove`);
@@ -1651,12 +2579,13 @@ async function installPlan(root, manifest, sources) {
   return { actions, conflicts };
 }
 
-async function uninstallPlan(root, manifest) {
+async function uninstallPlan(state) {
+  const { target, manifest } = state;
   const actions = [];
   const conflicts = [];
 
   for (const [name, digest] of Object.entries(manifest.files)) {
-    const before = await installedHash(root, name);
+    const before = await installedHash(target, name);
 
     if (before !== null && before !== digest) {
       conflicts.push(`${name}: modified since installation`);
@@ -1673,11 +2602,17 @@ async function uninstallPlan(root, manifest) {
   return { actions, conflicts };
 }
 
-async function applyPlan(root, manifest, plan) {
-  for (const item of plan.actions) {
-    const target = await destination(root, item.path);
+async function applyPlan(state, plan) {
+  const { target, manifest } = state;
 
-    if ((await installedHash(root, item.path)) !== item.before) {
+  for (const item of plan.actions) {
+    const file = await destination(
+      target.root,
+      item.path,
+      target.allowedPaths,
+    );
+
+    if ((await installedHash(target, item.path)) !== item.before) {
       throw Error(`Destination changed: ${item.path}`);
     }
 
@@ -1688,21 +2623,21 @@ async function applyPlan(root, manifest, plan) {
       after: item.after,
     };
 
-    await saveManifest(root, manifest);
+    await saveManifest(target, manifest);
 
     if (item.action === "delete") {
       if (item.before !== null) {
-        await unlink(target);
+        await unlink(file);
       }
 
       delete manifest.files[item.path];
     } else {
-      await mkdir(path.dirname(target), { recursive: true });
+      await mkdir(path.dirname(file), { recursive: true });
 
       if (item.before === null) {
         const temp = path.join(
-          path.dirname(target),
-          `.${path.basename(target)}.${randomUUID()}.tmp`,
+          path.dirname(file),
+          `.${path.basename(file)}.${randomUUID()}.tmp`,
         );
 
         try {
@@ -1712,22 +2647,153 @@ async function applyPlan(root, manifest, plan) {
           });
 
           // Never replace an existing unmanaged destination.
-          await link(temp, target);
+          await link(temp, file);
         } finally {
           if (await statOrNull(temp)) {
             await unlink(temp);
           }
         }
       } else {
-        await atomicWrite(target, item.bytes);
+        await atomicWrite(file, item.bytes);
       }
 
       manifest.files[item.path] = item.after;
     }
 
     manifest.pending = null;
-    await saveManifest(root, manifest);
+    await saveManifest(target, manifest);
   }
+}
+
+async function removeEmptyManifest(target) {
+  const manifestPath = await destination(target.root, MANIFEST);
+  if (await statOrNull(manifestPath)) await unlink(manifestPath);
+
+  try {
+    await rmdir(path.join(target.root, ".agent-toolkit"));
+  } catch (error) {
+    if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) {
+      throw error;
+    }
+  }
+}
+
+/**
+ * Execute the common lifecycle against an already-rendered, explicit target set.
+ * The planner never interprets canonical component metadata.
+ *
+ * @param {"install" | "status" | "verify" | "uninstall"} command
+ * @param {RenderResult} rendered
+ * @param {{ dryRun?: boolean, acceptDegraded?: boolean }} [options]
+ */
+export async function executeLifecycle(command, rendered, options = {}) {
+  if (!["install", "status", "verify", "uninstall"].includes(command)) {
+    throw Error(`Unsupported lifecycle command: ${command}`);
+  }
+
+  if (command === "install") {
+    assertCompatibilityPolicy(rendered, {
+      acceptDegraded: options.acceptDegraded ?? false,
+    });
+  } else {
+    validateRenderResult(rendered, { requireCompatibility: false });
+  }
+
+  const states = await prepareLifecycleTargets(rendered, {
+    writable: command === "install" || command === "uninstall",
+    requireCompatibility: command === "install",
+  });
+  const report = {
+    harness: rendered.harness,
+    targets: [],
+    actions: [],
+    conflicts: [],
+  };
+
+  if (command === "status" || command === "verify") {
+    for (const state of states) {
+      const files = [];
+      let ok =
+        !state.manifest.pending &&
+        Object.keys(state.manifest.files).length > 0;
+
+      for (const [name, digest] of Object.entries(state.manifest.files)) {
+        const current = await installedHash(state.target, name);
+        const status =
+          current === digest ? "OK" : current === null ? "MISSING" : "MODIFIED";
+        files.push({ path: name, status });
+        if (status !== "OK") ok = false;
+      }
+
+      report.targets.push({
+        id: state.target.id,
+        root: state.target.root,
+        pending: state.manifest.pending,
+        files,
+        ok,
+      });
+    }
+
+    report.ok = report.targets.every((target) => target.ok);
+    return report;
+  }
+
+  const recoveries = await recoveryPlan(states);
+  if (recoveries.length && options.dryRun) {
+    throw Error("Pending operation; rerun without --dry-run to reconcile");
+  }
+
+  reconcileRecovery(recoveries);
+
+  for (const state of states) {
+    const plan =
+      command === "install"
+        ? await installPlan(state)
+        : await uninstallPlan(state);
+    const targetReport = {
+      id: state.target.id,
+      root: state.target.root,
+      actions: plan.actions,
+      conflicts: plan.conflicts,
+    };
+
+    report.targets.push(targetReport);
+    report.actions.push(
+      ...plan.actions.map((action) => ({
+        target: state.target.id,
+        ...action,
+      })),
+    );
+    report.conflicts.push(
+      ...plan.conflicts.map((conflict) => ({
+        target: state.target.id,
+        message: conflict,
+      })),
+    );
+  }
+
+  if (report.conflicts.length || options.dryRun) return report;
+
+  await persistRecovery(recoveries);
+
+  for (const state of states) {
+    const targetReport = report.targets.find(
+      (target) => target.id === state.target.id,
+    );
+    await applyPlan(state, {
+      actions: targetReport.actions,
+      conflicts: targetReport.conflicts,
+    });
+
+    if (
+      command === "uninstall" &&
+      !Object.keys(state.manifest.files).length
+    ) {
+      await removeEmptyManifest(state.target);
+    }
+  }
+
+  return report;
 }
 
 async function main() {
@@ -1738,45 +2804,30 @@ async function main() {
     return;
   }
 
+  if (options.harness !== "copilot") {
+    throw Error(
+      `Unsupported harness "${options.harness}"; Stage 02 implements only ` +
+        "copilot (claude-code and codex remain Stage 03/04 work)",
+    );
+  }
+
   const root = await targetRoot(options);
-  const manifest = await readManifest(root);
-
-  if (options.command === "status" || options.command === "verify") {
-    let ok = !manifest.pending && Object.keys(manifest.files).length > 0;
-
-    console.log(`Target: ${root}`);
-
-    if (manifest.pending) {
-      console.log(`PENDING ${manifest.pending.path}`);
-    }
-
-    for (const [name, digest] of Object.entries(manifest.files)) {
-      const current = await installedHash(root, name);
-
-      const state =
-        current === digest ? "OK" : current === null ? "MISSING" : "MODIFIED";
-
-      console.log(`${state.padEnd(8)} ${name}`);
-
-      if (state !== "OK") ok = false;
-    }
-
-    if (options.command === "verify" && !ok) {
-      process.exitCode = 1;
-    }
-
-    return;
-  }
-
-  if (manifest.pending) {
-    if (options.dryRun) {
-      throw Error("Pending operation; rerun without --dry-run to reconcile");
-    }
-
-    await resume(root, manifest);
-  }
-
-  let plan;
+  let rendered = {
+    harness: options.harness,
+    targets: [
+      {
+        id: options.harness,
+        root,
+        allowedPaths: [...COPILOT_ALLOWED_PATHS],
+        files: new Map(),
+        resources: new Set(),
+        protectedPaths: [],
+      },
+    ],
+    coverage: [],
+    activationRequirements: [],
+    compatibility: [],
+  };
 
   if (options.command === "install") {
     const useRemote =
@@ -1789,57 +2840,70 @@ async function main() {
       ? await remoteSource(repository, ref)
       : await localSource();
 
-    const files = validateSources(source);
+    rendered = validateSources(source, {
+      root,
+      targetId: options.harness,
+    });
 
     console.log(
       `Source: ${useRemote ? `${repository}@${source.revision}` : SOURCE}`,
     );
-
-    plan = await installPlan(root, manifest, files);
-  } else {
-    plan = await uninstallPlan(root, manifest);
   }
 
-  console.log(`Target: ${root}`);
+  const report = await executeLifecycle(options.command, rendered, {
+    dryRun: options.dryRun,
+    acceptDegraded: options.acceptDegraded,
+  });
+  const multipleTargets = report.targets.length > 1;
 
-  for (const item of plan.actions) {
+  for (const target of report.targets) {
     console.log(
-      `${
-        item.action === "delete" ? "REMOVE" : item.before ? "UPDATE" : "CREATE"
-      } ${item.path}`,
+      `Target${multipleTargets && target.id ? ` [${target.id}]` : ""}: ` +
+        target.root,
+    );
+
+    if (target.pending) {
+      console.log(`PENDING ${target.pending.path}`);
+    }
+
+    for (const file of target.files ?? []) {
+      console.log(`${file.status.padEnd(8)} ${file.path}`);
+    }
+  }
+
+  if (options.command !== "status" && options.command !== "verify") {
+    for (const item of report.actions) {
+      console.log(
+        `${
+          item.action === "delete" ? "REMOVE" : item.before ? "UPDATE" : "CREATE"
+        } ${multipleTargets ? `[${item.target}] ` : ""}${item.path}`,
+      );
+    }
+
+    for (const conflict of report.conflicts) {
+      console.error(
+        `CONFLICT ${multipleTargets ? `[${conflict.target}] ` : ""}` +
+          conflict.message,
+      );
+    }
+
+    console.log(
+      `${report.actions.length} change(s), ` +
+        `${report.conflicts.length} conflict(s)`,
     );
   }
 
-  for (const conflict of plan.conflicts) {
-    console.error(`CONFLICT ${conflict}`);
-  }
-
-  console.log(
-    `${plan.actions.length} change(s), ` +
-      `${plan.conflicts.length} conflict(s)`,
-  );
-
-  if (plan.conflicts.length) {
+  if (report.conflicts.length) {
     process.exitCode = 1;
     return;
   }
 
-  if (options.dryRun) return;
-
-  await applyPlan(root, manifest, plan);
-
-  if (options.command === "uninstall" && !Object.keys(manifest.files).length) {
-    const manifestPath = await destination(root, MANIFEST);
-    if (await statOrNull(manifestPath)) await unlink(manifestPath);
-
-    try {
-      await rmdir(path.join(root, ".agent-toolkit"));
-    } catch (error) {
-      if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) {
-        throw error;
-      }
-    }
+  if (options.command === "verify" && !report.ok) {
+    process.exitCode = 1;
   }
+
+  if (options.dryRun) return;
+  if (options.command === "status" || options.command === "verify") return;
 
   console.log(
     `${options.command} complete ` +

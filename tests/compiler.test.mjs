@@ -10,7 +10,9 @@ import {
   compileToolkitDirectory,
   extractToolkitArchive,
   matchesToolkitGlob,
+  render,
   renderCopilot,
+  validateRenderResult,
 } from "../scripts/install.mjs";
 
 const BASELINE_HASHES = {
@@ -157,6 +159,41 @@ test("compiler output and adapter output are deterministic", async () => {
   }
 });
 
+test("the pure adapter result separates targets, resources and compatibility phases", async () => {
+  const ir = await compileToolkitDirectory(ROOT, { revision: "contract" });
+  const output = render(ir, {
+    harness: "copilot",
+    root: "/tmp/agent-toolkit-contract",
+    targetId: "primary",
+  });
+
+  validateRenderResult(output);
+  assert.equal(output.harness, "copilot");
+  assert.equal(output.targets.length, 1);
+  assert.equal(output.targets[0].id, "primary");
+  assert.equal(output.targets[0].root, "/tmp/agent-toolkit-contract");
+  assert.equal(output.targets[0].files.size, 24);
+  assert.equal(output.targets[0].resources.size, 0);
+  assert.equal(output.coverage.length, 24);
+  assert.equal(output.activationRequirements.length, 27);
+  assert.deepEqual(
+    [...new Set(output.compatibility.map((report) => report.phase))].sort(),
+    ["activate", "discover", "enforce", "render"],
+  );
+  assert.ok(
+    output.compatibility.some(
+      (report) =>
+        report.component.kind === "agent" &&
+        report.feature === "tool-enforcement" &&
+        report.phase === "enforce",
+    ),
+  );
+  assert.throws(
+    () => render(ir, { harness: "claude-code" }),
+    /Unsupported harness "claude-code"/,
+  );
+});
+
 test("canonical globs use POSIX separators and brace alternatives", () => {
   assert.equal(matchesToolkitGlob("**", "README.md"), true);
   assert.equal(matchesToolkitGlob("**", "src/nested/file.ts"), true);
@@ -185,8 +222,10 @@ test("compiler preserves skill resources and renders safe component resources", 
   files.set("skills/demo/scripts/check.mjs", Buffer.from("export const ok = true;\n"));
 
   const ir = compileToolkit(files, { revision: "fixture" });
-  const output = renderCopilot(ir).files;
+  const rendered = renderCopilot(ir);
+  const output = rendered.files;
 
+  assert.equal(rendered.targets[0].resources.size, 3);
   assert.equal(
     output.get("agents/demo/support.txt").toString(),
     "agent resource\n",

@@ -161,6 +161,42 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
   });
 });
 
+test("harness selection retains Copilot and rejects unimplemented adapters", async () => {
+  await withTemporaryRoot(async (root) => {
+    const repo = path.join(root, "project");
+    await mkdir(repo);
+
+    const explicit = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "copilot",
+      "--dry-run",
+    ]);
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.match(explicit.stdout, /24 change\(s\), 0 conflict\(s\)/);
+
+    for (const harness of ["claude-code", "codex"]) {
+      const unsupported = run([
+        "install",
+        "--scope",
+        "project",
+        "--repo",
+        repo,
+        "--harness",
+        harness,
+        "--dry-run",
+      ]);
+      assert.equal(unsupported.status, 1);
+      assert.match(unsupported.stderr, /Unsupported harness/);
+      assert.match(unsupported.stderr, /Stage 02 implements only copilot/);
+    }
+  });
+});
+
 test("user scope follows a symlinked root but rejects nested symlinks", async () => {
   await withTemporaryRoot(async (root) => {
     const physical = path.join(root, "physical");
