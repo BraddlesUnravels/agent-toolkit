@@ -360,7 +360,13 @@ invocation:
 The Copilot adapter translates that to model-selected invocation being enabled
 while retaining the default explicit invocation behaviour.
 
-It does not require Copilot to select the agent or guarantee that an eligible agent will be invoked.
+It does not require Copilot to select the agent or guarantee that an eligible
+agent will be invoked. Direct selection starts the profile as the main session;
+model-driven delegation starts an isolated subagent. `strict-tools-list`
+matters for delegated subagents and does not establish the same effective
+sandbox for a directly selected main session. `include-custom-instructions`
+controls subagent inheritance; direct sessions follow ordinary
+custom-instruction loading.
 
 The current profiles also declare:
 
@@ -430,7 +436,14 @@ to inspect a specific skill.
 ### Check actual applicability
 
 In Copilot CLI 1.0.129, a fresh session may view representative fixtures
-without editing them. Inspect the instructions the CLI reports as loaded.
+without editing them. Inspect the instructions the CLI reports as loaded. The
+Stage 03 smoke test used isolated project and `$COPILOT_HOME` roots and observed:
+
+- all 15 native instructions in project and user scopes;
+- no-frontmatter global activation;
+- `src/**/*.{ts,tsx}` brace matching for a TypeScript file;
+- no Ruby-rule activation for that TypeScript file; and
+- no TypeScript-rule activation for Markdown.
 
 At minimum, probe:
 
@@ -469,7 +482,15 @@ Determine whether the appropriate skill or agent is discovered, selected and use
 
 Do not treat a successful explicit invocation as proof of automatic routing.
 
-Record the Copilot CLI version when evaluating behaviour.
+For CLI 1.0.129, all 3 custom agents were explicitly selectable, and a
+structured trace showed a real `independent-reviewer` delegated subagent with
+the native tool list `read`, `search`, `execute`. All 6 toolkit skills were
+discoverable in project and user scopes. Manual `/architecture-readiness`
+invocation followed the skill's procedure, and a synthetic resource-bearing
+skill read a nested resource. Automatic routing remains model-dependent.
+
+Record the Copilot CLI version when evaluating behaviour. These observations
+do not certify another CLI version.
 
 ## 7. Scope and precedence considerations
 
@@ -504,8 +525,10 @@ Stage 02 records these separately in each renderer's compatibility report:
 | `activate` | A relevant component is actually loaded or selected. |
 | `enforce` | Native harness behavior enforces the represented tool or policy semantics. |
 
-Copilot rendering now reports each phase explicitly but runtime discovery,
-activation and enforcement remain unverified until representative checks run.
+Copilot rendering reports each phase explicitly. The static diagnostics remain
+`unverified` for runtime discovery, activation and enforcement because install
+does not execute or authenticate Copilot CLI. Version-specific observations are
+documented separately in [the Copilot adapter evidence](adapters/copilot-cli.md#stage-03-executable-evidence).
 
 ## References
 

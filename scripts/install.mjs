@@ -89,7 +89,7 @@ function copilotCompatibility(ir) {
     );
     compatibility(reports, component, "tool-policy", "translated", "render", {
       required: true,
-      detail: agent.tools.mode === "inherit" ? "No tool restriction is emitted for inherited tools." : "Neutral capabilities are translated to Copilot tool aliases."
+      detail: agent.tools.mode === "inherit" ? "No tools list is emitted; strict-tools-list false keeps inherited session tools available subject to Copilot permissions." : "Neutral capabilities become Copilot aliases. strict-tools-list limits delegated subagents but is not a directly selected session sandbox."
     });
     compatibility(
       reports,
@@ -99,7 +99,7 @@ function copilotCompatibility(ir) {
       "render",
       {
         required: true,
-        detail: "Automatic and explicit invocation flags are translated."
+        detail: "Model invocation and user selection are represented by disable-model-invocation and user-invocable metadata."
       }
     );
     compatibility(
@@ -110,14 +110,14 @@ function copilotCompatibility(ir) {
       "render",
       {
         required: true,
-        detail: "Inherited instructions are represented by Copilot metadata."
+        detail: "include-custom-instructions governs delegated subagents; a directly selected session follows normal custom-instruction rules."
       }
     );
     compatibility(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot discovery."
     });
     compatibility(reports, component, "invocation", "unverified", "activate", {
-      detail: "Automatic model selection remains runtime-dependent."
+      detail: "Explicit selection is a native interaction; automatic selection remains model- and task-dependent."
     });
     compatibility(
       reports,
@@ -125,7 +125,9 @@ function copilotCompatibility(ir) {
       "tool-enforcement",
       "unverified",
       "enforce",
-      { detail: "Native tool metadata is not a security sandbox." }
+      {
+        detail: "Delegated subagent tools are selected from native metadata, but permission settings still apply and the profile is not a sandbox."
+      }
     );
   }
   for (const standard of ir.standards) {
@@ -215,7 +217,7 @@ function copilotActivationRequirements(ir) {
     ...ir.agents.map((agent) => ({
       component: { kind: "agent", id: agent.id },
       requirement: "activation",
-      detail: "Explicit selection or model-driven delegation is required; invocation is not guaranteed."
+      detail: "Explicit selection starts the agent as the session; model-driven delegation creates a subagent. Automatic invocation is not guaranteed."
     })),
     ...ir.standards.map((standard) => ({
       component: { kind: "standard", id: standard.id },
