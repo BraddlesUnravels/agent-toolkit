@@ -187,6 +187,71 @@ test("the pure adapter result separates targets, resources and compatibility pha
   );
 });
 
+test("the compatibility evidence map covers every component and semantic phase", async () => {
+  const ir = await compileToolkitDirectory(ROOT, { revision: "evidence" });
+  const output = renderCopilot(ir);
+  validateRenderResult(output);
+
+  const expectedComponents = [
+    ...ir.agents.map((agent) => `agent:${agent.id}`),
+    ...ir.standards.map((standard) => `standard:${standard.id}`),
+    ...ir.skills.map((skill) => `skill:${skill.name}`),
+  ].sort();
+  const expectedFeatures = {
+    agent: [
+      "agent-definition@render",
+      "tool-policy@render",
+      "invocation-policy@render",
+      "instruction-inheritance@render",
+      "discovery@discover",
+      "invocation@activate",
+      "tool-enforcement@enforce",
+    ],
+    standard: [
+      "standard-definition@render",
+      "path-activation@render",
+      "discovery@discover",
+      "activation@activate",
+    ],
+    skill: [
+      "skill-definition@render",
+      "discovery@discover",
+      "selection@activate",
+    ],
+  } as const;
+
+  assert.deepEqual(
+    output.coverage
+      .map(({ component }) => `${component.kind}:${component.id}`)
+      .sort(),
+    expectedComponents,
+  );
+
+  for (const { component, features } of output.coverage) {
+    assert.deepEqual(
+      features.map(({ feature, phase }) => `${feature}@${phase}`),
+      [...expectedFeatures[component.kind]],
+    );
+  }
+
+  const requirementsByKind = {
+    agent: 2,
+    standard: 1,
+    skill: 1,
+  } as const;
+
+  for (const component of output.coverage.map(({ component }) => component)) {
+    assert.equal(
+      output.activationRequirements.filter(
+        ({ component: requirement }) =>
+          requirement.kind === component.kind &&
+          requirement.id === component.id,
+      ).length,
+      requirementsByKind[component.kind],
+    );
+  }
+});
+
 test("canonical globs use POSIX separators and brace alternatives", () => {
   assert.equal(matchesToolkitGlob("**", "README.md"), true);
   assert.equal(matchesToolkitGlob("**", "src/nested/file.ts"), true);
