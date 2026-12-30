@@ -1,0 +1,8 @@
+# Format only toolchain code; authored canonical content must never be rewritten.
+*
+!*/
+!src/**
+!tests/**
+!esbuild.config.ts
+!eslint.config.js
+tests/fixtures/

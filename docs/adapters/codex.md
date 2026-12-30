@@ -42,7 +42,7 @@ Install the toolkit's existing agents, skills and instructions as native OpenAI 
 
 ### Assumptions
 
-- Node.js 20+, as the README requires. No new dependencies; in particular, no TOML library.
+- Node.js 24 LTS+, as the README requires. No new dependencies; in particular, no TOML library.
 - The user installs, configures and authenticates Codex separately.
 - The plan targets Codex CLI **0.180.0**, the latest npm release when this was written. Later versions need M3 repeated.
 - One Codex scope is used per project. [Section 7](#7-harness-and-scope-interactions) explains why.
@@ -634,7 +634,7 @@ Add `codex.mjs` and `tests/codex.test.mjs`. Nothing calls the module yet.
 Make the changes in section 6.3.
 
 - **Tests:** see the install and ownership rows in section 9.1.
-- **Accept when:** every M0 test still passes without `--harness`; Copilot output is byte-identical to M0; Codex tests pass on Node.js 20 and the current release.
+- **Accept when:** every M0 test still passes without `--harness`; Copilot output is byte-identical to M0; Codex tests pass on Node.js 24 LTS and the current release.
 - **Rollback:** uninstall Codex targets with this version first, then revert. An older installer cannot manage them.
 - **Depends on:** M1. Test the remote path once by hand with `--ref`.
 

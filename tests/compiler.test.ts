@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import {
-  compileToolkit,
-  compileToolkitDirectory,
-  extractToolkitArchive,
-  matchesToolkitGlob,
-  render,
-  renderCopilot,
-  validateRenderResult,
-} from "../scripts/install.mjs";
+import { compileToolkitDirectory } from "../src/app/prepare";
+import { render } from "../src/adapters/index";
+import { renderCopilot } from "../src/adapters/copilot/index";
+import { compileToolkit } from "../src/compiler/compile";
+import { matchesToolkitGlob } from "../src/compiler/glob";
+import { validateRenderResult } from "../src/contracts/render-result";
+import { extractToolkitArchive } from "../src/source/archive";
+import { at, digest, tarEntry } from "./helpers";
 
 const BASELINE_HASHES = {
   "agents/appsec-engineer.agent.md":
@@ -67,10 +65,6 @@ const BASELINE_HASHES = {
 };
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-
-function digest(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 function validFiles() {
   return new Map([
@@ -128,7 +122,6 @@ description: Demonstrate a skill.
 test("the live canonical tree compiles and renders the 24 baseline Copilot outputs", async () => {
   const ir = await compileToolkitDirectory(ROOT, {
     revision: "candidate",
-    expectedCounts: { agents: 3, standards: 15, skills: 6 },
   });
   const rendered = renderCopilot(ir);
 
@@ -219,7 +212,10 @@ test("compiler preserves skill resources and renders safe component resources", 
   const files = validFiles();
   files.set("agents/demo/support.txt", Buffer.from("agent resource\n"));
   files.set("standards/demo/support.txt", Buffer.from("standard resource\n"));
-  files.set("skills/demo/scripts/check.mjs", Buffer.from("export const ok = true;\n"));
+  files.set(
+    "skills/demo/scripts/check.mjs",
+    Buffer.from("export const ok = true;\n"),
+  );
 
   const ir = compileToolkit(files, { revision: "fixture" });
   const rendered = renderCopilot(ir);
@@ -227,22 +223,22 @@ test("compiler preserves skill resources and renders safe component resources", 
 
   assert.equal(rendered.targets[0].resources.size, 3);
   assert.equal(
-    output.get("agents/demo/support.txt").toString(),
+    at(output, "agents/demo/support.txt").toString(),
     "agent resource\n",
   );
   assert.equal(
-    output.get("instructions/test/demo/support.txt").toString(),
+    at(output, "instructions/test/demo/support.txt").toString(),
     "standard resource\n",
   );
   assert.equal(
-    output.get("skills/demo/scripts/check.mjs").toString(),
+    at(output, "skills/demo/scripts/check.mjs").toString(),
     "export const ok = true;\n",
   );
 });
 
 test("compiler preserves authored UTF-8 body bytes and rejects invalid bytes", () => {
   const files = validFiles();
-  const agent = files.get("agents/demo/AGENT.md");
+  const agent = at(files, "agents/demo/AGENT.md");
   const delimiter = Buffer.from("\n---\n");
   const bodyOffset = agent.indexOf(delimiter) + delimiter.length;
   const ir = compileToolkit(files);
@@ -252,7 +248,7 @@ test("compiler preserves authored UTF-8 body bytes and rejects invalid bytes", (
   files.set(
     "standards/demo/STANDARD.md",
     Buffer.concat([
-      files.get("standards/demo/STANDARD.md"),
+      at(files, "standards/demo/STANDARD.md"),
       Buffer.from([0xff]),
     ]),
   );
@@ -263,12 +259,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
   const cases = [
     {
       name: "unknown agent metadata",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("id: demo\n", "id: demo\napplyTo: '**'\n"),
           ),
@@ -278,12 +273,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "duplicate metadata keys",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("id: demo\n", "id: demo\nid: demo\n"),
           ),
@@ -293,12 +287,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "prototype metadata key",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("id: demo\n", "id: demo\n__proto__: true\n"),
           ),
@@ -308,12 +301,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "numeric name",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("name: Demo", "name: 123"),
           ),
@@ -323,14 +315,16 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "null description",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
-              .replace("description: A demonstration agent.", "description: null"),
+              .replace(
+                "description: A demonstration agent.",
+                "description: null",
+              ),
           ),
         );
       },
@@ -338,12 +332,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "unterminated quoted value",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("name: Demo", 'name: "Demo'),
           ),
@@ -353,12 +346,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "wrong directory identity",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace("id: demo", "id: other"),
           ),
@@ -368,12 +360,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "contradictory tool policy",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "agents/demo/AGENT.md",
           Buffer.from(
-            files
-              .get("agents/demo/AGENT.md")
+            at(files, "agents/demo/AGENT.md")
               .toString()
               .replace(
                 "mode: allowlist\n  capabilities:\n    - read",
@@ -386,12 +377,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "invalid glob",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "standards/demo/STANDARD.md",
           Buffer.from(
-            files
-              .get("standards/demo/STANDARD.md")
+            at(files, "standards/demo/STANDARD.md")
               .toString()
               .replace("'**/*.{js,mjs}'", "'**/*.{js,mjs'"),
           ),
@@ -401,12 +391,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "invalid bracket range",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "standards/demo/STANDARD.md",
           Buffer.from(
-            files
-              .get("standards/demo/STANDARD.md")
+            at(files, "standards/demo/STANDARD.md")
               .toString()
               .replace("'**/*.{js,mjs}'", "'**/[z-a].js'"),
           ),
@@ -416,12 +405,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "dot path segment",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "standards/demo/STANDARD.md",
           Buffer.from(
-            files
-              .get("standards/demo/STANDARD.md")
+            at(files, "standards/demo/STANDARD.md")
               .toString()
               .replace("'**/*.{js,mjs}'", "'foo/./bar'"),
           ),
@@ -431,12 +419,11 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "unsafe category",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set(
           "standards/demo/STANDARD.md",
           Buffer.from(
-            files
-              .get("standards/demo/STANDARD.md")
+            at(files, "standards/demo/STANDARD.md")
               .toString()
               .replace("category: test", "category: ../skills"),
           ),
@@ -446,14 +433,14 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
     },
     {
       name: "unsafe resource",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set("skills/demo/../outside.txt", Buffer.from("unsafe"));
       },
       error: /Unsafe component resource/,
     },
     {
       name: "nested principal",
-      mutate(files) {
+      mutate(files: Map<string, Buffer>) {
         files.set("skills/demo/nested/SKILL.md", Buffer.from("nested"));
       },
       error: /Unexpected nested principal/,
@@ -470,7 +457,7 @@ test("compiler rejects invalid metadata and directory semantics", async (t) => {
 });
 
 test("compiler validates optional Agent Skills metadata", async (t) => {
-  const cases = [
+  const cases: Array<[string, RegExp]> = [
     ["license: []", /Invalid string: .*license/],
     ["license: 7", /Invalid string: .*license/],
     ["compatibility: false", /Invalid string: .*compatibility/],
@@ -485,8 +472,7 @@ test("compiler validates optional Agent Skills metadata", async (t) => {
       files.set(
         "skills/demo/SKILL.md",
         Buffer.from(
-          files
-            .get("skills/demo/SKILL.md")
+          at(files, "skills/demo/SKILL.md")
             .toString()
             .replace(
               "description: Demonstrate a skill.\n",
@@ -504,8 +490,7 @@ test("Copilot adapter distinguishes global from path activation", () => {
   files.set(
     "standards/demo/STANDARD.md",
     Buffer.from(
-      files
-        .get("standards/demo/STANDARD.md")
+      at(files, "standards/demo/STANDARD.md")
         .toString()
         .replace(
           `kind: paths
@@ -517,7 +502,8 @@ test("Copilot adapter distinguishes global from path activation", () => {
   );
 
   const ir = compileToolkit(files);
-  const output = renderCopilot(ir).files.get(
+  const output = at(
+    renderCopilot(ir).files,
     "instructions/test/demo.instructions.md",
   );
 
@@ -529,14 +515,14 @@ test("Copilot adapter safely quotes rendered path activation YAML", () => {
   files.set(
     "standards/demo/STANDARD.md",
     Buffer.from(
-      files
-        .get("standards/demo/STANDARD.md")
+      at(files, "standards/demo/STANDARD.md")
         .toString()
         .replace("'**/*.{js,mjs}'", "'foo\"bar'"),
     ),
   );
 
-  const output = renderCopilot(compileToolkit(files)).files.get(
+  const output = at(
+    renderCopilot(compileToolkit(files)).files,
     "instructions/test/demo.instructions.md",
   );
 
@@ -571,7 +557,10 @@ test("directory compiler rejects symlinked components", async () => {
       await writeFile(target, bytes);
     }
 
-    await symlink(path.join(root, "agents/demo"), path.join(root, "agents/alias"));
+    await symlink(
+      path.join(root, "agents/demo"),
+      path.join(root, "agents/alias"),
+    );
 
     await assert.rejects(
       compileToolkitDirectory(root),
@@ -582,43 +571,20 @@ test("directory compiler rejects symlinked components", async () => {
   }
 });
 
-function tarEntry(name, bytes, type = "0") {
-  const header = Buffer.alloc(512);
-  header.write(name, 0, 100, "utf8");
-  header.write("0000644\0", 100, 8, "ascii");
-  header.write("0000000\0", 108, 8, "ascii");
-  header.write("0000000\0", 116, 8, "ascii");
-  header.write(
-    bytes.length.toString(8).padStart(11, "0") + "\0",
-    124,
-    12,
-    "ascii",
-  );
-  header.write("00000000000\0", 136, 12, "ascii");
-  header.fill(32, 148, 156);
-  header.write(type, 156, 1, "ascii");
-  header.write("ustar\0", 257, 6, "ascii");
-  header.write("00", 263, 2, "ascii");
-  const checksum = [...header].reduce((sum, byte) => sum + byte, 0);
-  header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
-
-  return Buffer.concat([
-    header,
-    bytes,
-    Buffer.alloc((512 - (bytes.length % 512)) % 512),
-  ]);
-}
-
 test("archive extraction treats repository scripts as data and rejects canonical symlinks", () => {
   const regular = Buffer.concat([
     tarEntry("repo/scripts/install.mjs", Buffer.from("throw new Error('x')\n")),
-    tarEntry("repo/skills/demo/SKILL.md", validFiles().get("skills/demo/SKILL.md")),
+    tarEntry(
+      "repo/skills/demo/SKILL.md",
+      at(validFiles(), "skills/demo/SKILL.md"),
+    ),
     Buffer.alloc(1024),
   ]);
 
-  assert.deepEqual([...extractToolkitArchive(regular).keys()], [
-    "skills/demo/SKILL.md",
-  ]);
+  assert.deepEqual(
+    [...extractToolkitArchive(regular).keys()],
+    ["skills/demo/SKILL.md"],
+  );
 
   const linked = Buffer.concat([
     tarEntry("repo/agents/demo/link", Buffer.from(""), "2"),

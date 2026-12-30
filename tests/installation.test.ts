@@ -1,68 +1,42 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   cp,
-  lstat,
   mkdir,
-  mkdtemp,
   readFile,
   readdir,
-  rm,
+  realpath,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
+import { exists, readManifest, tarEntry, withTemporaryRoot } from "./helpers";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const INSTALLER = path.join(ROOT, "scripts/install.mjs");
 
-function run(args, { env = {}, preload } = {}) {
-  const command = preload
+function run(
+  args: string[],
+  {
+    env = {},
+    preload,
+  }: { env?: Record<string, string>; preload?: string } = {},
+) {
+  const command: string[] = preload
     ? [process.execPath, "--import", preload, INSTALLER, ...args]
     : [process.execPath, INSTALLER, ...args];
 
-  return spawnSync(command[0], command.slice(1), {
+  return spawnSync(process.execPath, command.slice(1), {
     cwd: ROOT,
     encoding: "utf8",
     env: { ...process.env, ...env },
   });
 }
 
-function digest(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-async function exists(location) {
-  try {
-    await lstat(location);
-    return true;
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
-async function withTemporaryRoot(action) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "agent-toolkit-test-"));
-  try {
-    await action(root);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-async function readManifest(root) {
-  return JSON.parse(
-    await readFile(path.join(root, ".agent-toolkit/manifest.json"), "utf8"),
-  );
-}
-
 test("project lifecycle preserves managed paths, idempotence and recovery", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const repo = path.join(root, "project");
     await mkdir(repo);
 
@@ -83,6 +57,19 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
     ]);
     assert.equal(preview.status, 0, preview.stderr);
     assert.match(preview.stdout, /24 change\(s\), 0 conflict\(s\)/);
+    const outputLines = preview.stdout.trimEnd().split("\n");
+    assert.equal(outputLines.length, 27);
+    assert.equal(outputLines[0], `Source: ${ROOT}${path.sep}`);
+    assert.equal(
+      outputLines[1],
+      `Target: ${path.join(await realpath(repo), ".github")}`,
+    );
+    assert.deepEqual(
+      outputLines.slice(2, -1).map((line) => line.split(" ")[0]),
+      Array(24).fill("CREATE"),
+    );
+    assert.equal(outputLines.at(-1), "24 change(s), 0 conflict(s)");
+    assert.equal(preview.stderr, "");
     assert.equal(await exists(path.join(repo, ".github")), false);
 
     const installed = run(["install", "--scope", "project", "--repo", repo]);
@@ -162,7 +149,7 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
 });
 
 test("harness selection retains Copilot and rejects unimplemented adapters", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const repo = path.join(root, "project");
     await mkdir(repo);
 
@@ -198,7 +185,7 @@ test("harness selection retains Copilot and rejects unimplemented adapters", asy
 });
 
 test("user scope follows a symlinked root but rejects nested symlinks", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const physical = path.join(root, "physical");
     const link = path.join(root, "copilot-home");
     await mkdir(physical);
@@ -248,7 +235,7 @@ test("user scope follows a symlinked root but rejects nested symlinks", async ()
 
 test("installation protects unmanaged and locally modified files atomically", async (t) => {
   await t.test("unmanaged destination", async () => {
-    await withTemporaryRoot(async (root) => {
+    await withTemporaryRoot("agent-toolkit-test-", async (root) => {
       const repo = path.join(root, "project");
       const conflict = path.join(repo, ".github/agents/coordinator.agent.md");
       await mkdir(path.dirname(conflict), { recursive: true });
@@ -270,7 +257,7 @@ test("installation protects unmanaged and locally modified files atomically", as
   });
 
   await t.test("modified managed destination", async () => {
-    await withTemporaryRoot(async (root) => {
+    await withTemporaryRoot("agent-toolkit-test-", async (root) => {
       const repo = path.join(root, "project");
       await mkdir(repo);
       assert.equal(
@@ -279,7 +266,10 @@ test("installation protects unmanaged and locally modified files atomically", as
       );
 
       const conflict = path.join(repo, ".github/agents/coordinator.agent.md");
-      await writeFile(conflict, `${await readFile(conflict)}local edit\n`);
+      await writeFile(
+        conflict,
+        `${(await readFile(conflict)).toString()}local edit\n`,
+      );
 
       const result = run(["install", "--scope", "project", "--repo", repo]);
       assert.equal(result.status, 1);
@@ -294,7 +284,7 @@ test("installation protects unmanaged and locally modified files atomically", as
   });
 
   await t.test("interrupted operation conflict", async () => {
-    await withTemporaryRoot(async (root) => {
+    await withTemporaryRoot("agent-toolkit-test-", async (root) => {
       const repo = path.join(root, "project");
       await mkdir(repo);
       assert.equal(
@@ -325,8 +315,11 @@ test("installation protects unmanaged and locally modified files atomically", as
   });
 });
 
-async function listFiles(directory, prefix = "") {
-  const files = [];
+async function listFiles(
+  directory: string,
+  prefix = "",
+): Promise<Array<[string, Buffer]>> {
+  const files: Array<[string, Buffer]> = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const relative = path.posix.join(prefix, entry.name);
     const full = path.join(directory, entry.name);
@@ -336,35 +329,8 @@ async function listFiles(directory, prefix = "") {
   return files;
 }
 
-function tarEntry(name, bytes, type = "0") {
-  const header = Buffer.alloc(512);
-  header.write(name, 0, 100, "utf8");
-  header.write("0000644\0", 100, 8, "ascii");
-  header.write("0000000\0", 108, 8, "ascii");
-  header.write("0000000\0", 116, 8, "ascii");
-  header.write(
-    bytes.length.toString(8).padStart(11, "0") + "\0",
-    124,
-    12,
-    "ascii",
-  );
-  header.write("00000000000\0", 136, 12, "ascii");
-  header.fill(32, 148, 156);
-  header.write(type, 156, 1, "ascii");
-  header.write("ustar\0", 257, 6, "ascii");
-  header.write("00", 263, 2, "ascii");
-  const checksum = [...header].reduce((sum, byte) => sum + byte, 0);
-  header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
-
-  return Buffer.concat([
-    header,
-    bytes,
-    Buffer.alloc((512 - (bytes.length % 512)) % 512),
-  ]);
-}
-
 async function currentArchive() {
-  const entries = [];
+  const entries: Array<[string, Buffer]> = [];
 
   for (const directory of ["agents", "standards", "skills"]) {
     entries.push(...(await listFiles(path.join(ROOT, directory), directory)));
@@ -384,7 +350,7 @@ async function currentArchive() {
 }
 
 test("downloaded single-file installer compiles a remote archive as data", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const standalone = path.join(root, "install.mjs");
     const preload = path.join(root, "fetch-fixture.mjs");
     const repo = path.join(root, "project");
@@ -428,9 +394,8 @@ globalThis.fetch = async () => ({
     assert.match(result.stdout, /24 change\(s\), 0 conflict\(s\)/);
     assert.doesNotMatch(result.stderr, /remote archive code executed/);
     assert.equal(
-      Object.keys(
-        (await readManifest(path.join(repo, ".github"))).files,
-      ).length,
+      Object.keys((await readManifest(path.join(repo, ".github"))).files)
+        .length,
       24,
     );
   });

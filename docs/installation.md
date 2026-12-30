@@ -9,7 +9,7 @@ implicitly.
 
 ## Requirements
 
-- **Node.js 20+** to run the installer.
+- **Node.js 24 LTS or newer** to run the installer.
 - **GitHub Copilot CLI** to use the installed components (the installer does not install Copilot CLI).
 - A network connection for standalone remote installation, or a complete local toolkit checkout.
 

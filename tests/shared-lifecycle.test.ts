@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
   chmod,
-  lstat,
   mkdir,
-  mkdtemp,
   readFile,
   realpath,
-  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -15,17 +11,20 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import {
-  assertCompatibilityPolicy,
-  executeLifecycle,
-  validateRenderResult,
-} from "../scripts/install.mjs";
+import { validateRenderResult } from "../src/contracts/render-result";
+import type {
+  CompatibilityCoverage,
+  CompatibilityDiagnostic,
+  RenderResult,
+  RenderTarget,
+} from "../src/contracts/types";
+import { executeLifecycle } from "../src/lifecycle/execute";
+import { assertCompatibilityPolicy } from "../src/policy/compatibility";
+import { digest, exists, readManifest, withTemporaryRoot } from "./helpers";
 
-function digest(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-function diagnostic(overrides = {}) {
+function diagnostic(
+  overrides: Partial<CompatibilityDiagnostic> = {},
+): CompatibilityDiagnostic {
   return {
     component: { kind: "agent", id: "synthetic" },
     feature: "definition",
@@ -38,7 +37,12 @@ function diagnostic(overrides = {}) {
   };
 }
 
-function target(id, root, entries = {}, overrides = {}) {
+function target(
+  id: string,
+  root: string,
+  entries: Record<string, string> = {},
+  overrides: Partial<RenderTarget> = {},
+): RenderTarget {
   return {
     id,
     root,
@@ -55,9 +59,12 @@ function target(id, root, entries = {}, overrides = {}) {
   };
 }
 
-function rendered(targets, compatibility = []) {
+function rendered(
+  targets: RenderTarget[],
+  compatibility: CompatibilityDiagnostic[] = [],
+): RenderResult {
   const reports = compatibility.length ? compatibility : [diagnostic()];
-  const grouped = new Map();
+  const grouped = new Map<string, CompatibilityCoverage>();
 
   for (const report of reports) {
     const key = `${report.component.kind}:${report.component.id}`;
@@ -67,7 +74,7 @@ function rendered(targets, compatibility = []) {
         features: [],
       });
     }
-    grouped.get(key).features.push({
+    grouped.get(key)?.features.push({
       feature: report.feature,
       phase: report.phase,
       required: report.required,
@@ -81,40 +88,15 @@ function rendered(targets, compatibility = []) {
     coverage: [...grouped.values()],
     activationRequirements: [...grouped.values()].map(({ component }) => ({
       component: { ...component },
-      requirement: "activation",
+      requirement: "activation" as const,
       detail: "Synthetic component must be activated.",
     })),
     compatibility: reports,
   };
 }
 
-async function withTemporaryRoot(action) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "agent-toolkit-shared-"));
-  try {
-    await action(root);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-async function exists(location) {
-  try {
-    await lstat(location);
-    return true;
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
-async function readManifest(root) {
-  return JSON.parse(
-    await readFile(path.join(root, ".agent-toolkit/manifest.json"), "utf8"),
-  );
-}
-
 test("multi-target lifecycle installs, verifies, updates and uninstalls independently", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const firstRoot = path.join(root, "first");
     const secondRoot = path.join(root, "second");
     const initial = rendered([
@@ -153,19 +135,34 @@ test("multi-target lifecycle installs, verifies, updates and uninstalls independ
       target("first", firstRoot, { "managed/value.txt": "first-v2" }),
       target("second", secondRoot, { "managed/value.txt": "second-v2" }),
     ]);
-    assert.equal((await executeLifecycle("install", updated)).actions.length, 2);
+    assert.equal(
+      (await executeLifecycle("install", updated)).actions.length,
+      2,
+    );
 
     await writeFile(path.join(firstRoot, "AGENTS.md"), "user owned\n");
     await executeLifecycle("uninstall", updated);
-    assert.equal(await exists(path.join(firstRoot, "managed/value.txt")), false);
-    assert.equal(await exists(path.join(secondRoot, "managed/value.txt")), false);
-    assert.equal(await readFile(path.join(firstRoot, "AGENTS.md"), "utf8"), "user owned\n");
-    assert.equal((await executeLifecycle("uninstall", updated)).actions.length, 0);
+    assert.equal(
+      await exists(path.join(firstRoot, "managed/value.txt")),
+      false,
+    );
+    assert.equal(
+      await exists(path.join(secondRoot, "managed/value.txt")),
+      false,
+    );
+    assert.equal(
+      await readFile(path.join(firstRoot, "AGENTS.md"), "utf8"),
+      "user owned\n",
+    );
+    assert.equal(
+      (await executeLifecycle("uninstall", updated)).actions.length,
+      0,
+    );
   });
 });
 
 test("all target conflicts are planned before any multi-root write", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const firstRoot = path.join(root, "first");
     const secondRoot = path.join(root, "second");
     const conflict = path.join(firstRoot, "managed/value.txt");
@@ -182,7 +179,10 @@ test("all target conflicts are planned before any multi-root write", async () =>
 
     assert.equal(report.conflicts.length, 1);
     assert.equal(await readFile(conflict, "utf8"), "unmanaged\n");
-    assert.equal(await exists(path.join(secondRoot, "managed/value.txt")), false);
+    assert.equal(
+      await exists(path.join(secondRoot, "managed/value.txt")),
+      false,
+    );
     assert.equal(
       await exists(path.join(secondRoot, ".agent-toolkit/manifest.json")),
       false,
@@ -191,16 +191,14 @@ test("all target conflicts are planned before any multi-root write", async () =>
 });
 
 test("planned file/ancestor and overlapping-root collisions fail before writes", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const ancestorRoot = path.join(root, "ancestor");
-    const ancestorPlan = rendered(
-      [
-        target("ancestor", ancestorRoot, {
-          "managed/item": "file\n",
-          "managed/item/child.txt": "child\n",
-        }),
-      ],
-    );
+    const ancestorPlan = rendered([
+      target("ancestor", ancestorRoot, {
+        "managed/item": "file\n",
+        "managed/item/child.txt": "child\n",
+      }),
+    ]);
 
     await assert.rejects(
       executeLifecycle("install", ancestorPlan),
@@ -225,7 +223,7 @@ test("planned file/ancestor and overlapping-root collisions fail before writes",
 });
 
 test("modified ownership and unmanaged case collisions stop every target", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const firstRoot = path.join(root, "first");
     const secondRoot = path.join(root, "second");
     const initial = rendered([
@@ -264,7 +262,7 @@ test("modified ownership and unmanaged case collisions stop every target", async
 });
 
 test("root aliases, nested symlinks and protected paths are handled safely", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const physical = path.join(root, "physical");
     const alias = path.join(root, "alias");
     await mkdir(physical);
@@ -272,9 +270,7 @@ test("root aliases, nested symlinks and protected paths are handled safely", asy
 
     const installed = await executeLifecycle(
       "install",
-      rendered([
-        target("primary", alias, { "managed/value.txt": "value\n" }),
-      ]),
+      rendered([target("primary", alias, { "managed/value.txt": "value\n" })]),
     );
     assert.equal(installed.targets[0].root, await realpath(physical));
 
@@ -320,7 +316,7 @@ test("root aliases, nested symlinks and protected paths are handled safely", asy
 });
 
 test("version 1 manifests remain compatible and malformed manifests fail closed", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const targetRoot = path.join(root, "target");
     const file = path.join(targetRoot, "managed/legacy.txt");
     await mkdir(path.dirname(file), { recursive: true });
@@ -359,7 +355,7 @@ test("version 1 manifests remain compatible and malformed manifests fail closed"
 });
 
 test("multi-target preflight checks writable destinations before writes", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const writable = path.join(root, "writable");
     const readOnly = path.join(root, "read-only");
     await mkdir(readOnly);
@@ -384,7 +380,7 @@ test("multi-target preflight checks writable destinations before writes", async 
 });
 
 test("pending operations across roots recover before continuing the plan", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const firstRoot = path.join(root, "first");
     const secondRoot = path.join(root, "second");
     const initial = rendered([
@@ -404,18 +400,12 @@ test("pending operations across roots recover before continuing the plan", async
       before: digest(Buffer.from("v1")),
       after: digest(Buffer.from("v2")),
     };
-    await writeFile(
-      path.join(firstRoot, "managed/value.txt"),
-      "v2",
-    );
+    await writeFile(path.join(firstRoot, "managed/value.txt"), "v2");
     await writeFile(
       path.join(firstRoot, ".agent-toolkit/manifest.json"),
       JSON.stringify(firstManifest, null, 2) + "\n",
     );
-    await writeFile(
-      path.join(secondRoot, "managed/value.txt"),
-      "local edit\n",
-    );
+    await writeFile(path.join(secondRoot, "managed/value.txt"), "local edit\n");
 
     await assert.rejects(
       executeLifecycle("install", updated, { dryRun: true }),
@@ -445,7 +435,7 @@ test("pending operations across roots recover before continuing the plan", async
 });
 
 test("required compatibility cannot be silently unsupported or degraded", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const rootPath = path.join(root, "target");
     const unsupported = rendered(
       [target("adapter", rootPath, { "managed/value.txt": "value\n" })],
@@ -498,7 +488,7 @@ test("required compatibility cannot be silently unsupported or degraded", async 
 });
 
 test("missing compatibility coverage fails closed before writes", async () => {
-  await withTemporaryRoot(async (root) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (root) => {
     const rootPath = path.join(root, "target");
     const missingCoverage = rendered([
       target("adapter", rootPath, { "managed/value.txt": "value\n" }),
@@ -547,18 +537,23 @@ test("render validation rejects path escapes, collisions and duplicate roots", a
     () =>
       validateRenderResult(
         rendered([
-          target("bad", root, {}, {
-            files: new Map([
-              ["managed/File.txt", Buffer.from("a")],
-              ["managed/file.txt", Buffer.from("b")],
-            ]),
-          }),
+          target(
+            "bad",
+            root,
+            {},
+            {
+              files: new Map([
+                ["managed/File.txt", Buffer.from("a")],
+                ["managed/file.txt", Buffer.from("b")],
+              ]),
+            },
+          ),
         ]),
       ),
     /Case-colliding rendered targets/,
   );
 
-  await withTemporaryRoot(async (temporary) => {
+  await withTemporaryRoot("agent-toolkit-shared-", async (temporary) => {
     const first = path.join(temporary, "same");
     const second = path.join(temporary, "SAME");
     await assert.rejects(

@@ -6,7 +6,7 @@ The toolkit aims to improve code quality and agent behaviour without loading eve
 
 ## Quick start (no clone)
 
-Requires Node.js 20+ and GitHub Copilot CLI for use after installation. Review the installer before running it.
+Requires Node.js 24 LTS or newer and GitHub Copilot CLI for use after installation. Review the installer before running it. Contributors: see [docs/development.md](docs/development.md); `scripts/install.mjs` is generated from `src/`.
 
 Download the installer:
 

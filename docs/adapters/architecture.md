@@ -134,9 +134,46 @@ manifest-forbidden paths are never overwritten.
 
 ## Distribution and trust boundary
 
-`scripts/install.mjs` remains one downloadable Node.js file. The compiler and
-Copilot renderer are embedded in it so a user who reviewed that one file does
-not load executable modules from another local or remote location.
+`scripts/install.mjs` remains one downloadable Node.js file, but it is now a
+**generated, committed artifact** built by esbuild from the TypeScript modules
+in `src/`. It imports only `node:` built-ins and has no runtime npm
+dependencies, so a user who reviewed that one file does not load executable
+modules from another local or remote location. Never edit it by hand: change
+`src/`, run `npm run build` and commit the result. `npm run build:check` and CI
+fail if the committed file is not byte-identical to a fresh build.
+
+## Module layout
+
+| Directory | Responsibility | May import |
+| --- | --- | --- |
+| `src/shared` | hashing, path safety, small fs helper | nothing |
+| `src/contracts` | `ToolkitIR`, `RenderResult` types and validator | shared |
+| `src/compiler` | canonical source to `ToolkitIR` | shared, contracts |
+| `src/adapters` | harness selection and the Copilot renderer (pure) | shared, contracts |
+| `src/policy` | compatibility acknowledgement policy | shared, contracts |
+| `src/lifecycle` | pure planning (`plan`, `journal`, `manifest`, `topology`) separated from filesystem operations (`fs`, `apply`, `manifest-store`, `recovery`, `preflight`) | shared, contracts, policy |
+| `src/source` | local directory, tar archive and remote GitHub sources | shared, contracts, compiler |
+| `src/app` | source acquisition and render preparation | all of the above |
+| `src/cli` | argument parsing, target-root resolution, report presentation | all of the above |
+
+`tests/architecture.test.ts` enforces these import boundaries, so lifecycle
+never imports an adapter and adapters never touch the filesystem. Relative
+imports are extensionless. A Claude adapter is added by registering it in
+`src/adapters/index.ts`; no lifecycle file changes.
+
+## Third-party package evaluation
+
+Measured by bundling each package alone with esbuild against the current
+77 KB installer:
+
+| Package | Added bundle size | Decision | Reason |
+| --- | --- | --- | --- |
+| `picomatch` 4.0.7 | +60 KB | Rejected | Identical results on every shipped pattern, but differs on negation and escapes that toolkit validation forbids, so it would only replace about 70 lines while adding surface area. |
+| `yaml` 2.9.1 | +264 KB | Rejected | Accepts anchors, tags, merge keys and multiple documents, so strict post-validation would be needed anyway; 3.4x artifact growth. |
+| `tar-stream` 3.3.0 | +84 KB | Rejected | Stream-based; the bounded synchronous parser with explicit checksum, path and size checks is smaller and fully covered by negative tests. |
+
+Development-only tools (TypeScript, typescript-eslint, esbuild, prettier, tsx)
+never enter the artifact.
 
 A remote repository archive is bounded, unpacked and validated as content only.
 `scripts/install.mjs`, executable attachments and any other source-archive code
