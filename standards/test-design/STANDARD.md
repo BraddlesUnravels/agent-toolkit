@@ -1,5 +1,10 @@
 ---
-applyTo: "**"
+id: test-design
+category: core
+activation:
+  kind: paths
+  patterns:
+    - '**'
 ---
 
 # Test Design

@@ -1,5 +1,10 @@
 ---
-applyTo: "**"
+id: review-verification
+category: core
+activation:
+  kind: paths
+  patterns:
+    - '**'
 ---
 
 # Review and Verification

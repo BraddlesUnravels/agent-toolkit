@@ -32,11 +32,15 @@ Assess responsibility, authority, toolset, context isolation and overlap with ex
 
 ## 4. Role of each component
 
-- **Instructions:** recurring constraints, engineering conventions and safety baselines, loaded where applicable.
+- **Standards:** recurring constraints, engineering conventions and safety baselines, compiled into harness-specific instructions or rules and loaded where applicable.
 - **Skills:** task-specific expertise, reusable workflows and supporting resources, loaded when needed.
 - **Agents:** meaningful separation of responsibility, authority, tools or context.
 
-Do not use an agent for what a skill can safely accomplish. Do not use always-on instructions for a specialized procedure best loaded on demand. Avoid duplicating standards in agent bodies or skills.
+Do not use an agent for what a skill can safely accomplish. Do not use an
+always-on standard for a specialised procedure best loaded on demand. Avoid
+duplicating standards in agent bodies or skills. Maintain canonical agents in
+`agents/<id>/AGENT.md`, standards in `standards/<id>/STANDARD.md` and Agent
+Skills in `skills/<name>/SKILL.md`; generated harness paths are not source.
 
 ## 5. Authoring/decision discipline
 

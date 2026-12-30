@@ -1,5 +1,10 @@
 ---
-applyTo: "**"
+id: agent-operations
+category: core
+activation:
+  kind: paths
+  patterns:
+    - '**'
 ---
 
 # Agent Operations

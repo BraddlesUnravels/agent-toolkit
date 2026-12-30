@@ -1,5 +1,13 @@
 ---
-applyTo: "**/*.{sql,prisma,cql,cypher,surql,aql,sparql,dbml,hql,kql,ts,tsx,js,jsx,py,java},**/redis*.conf,**/firestore.{rules,indexes.json},**/migrations/**"
+id: database-persistence
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{sql,prisma,cql,cypher,surql,aql,sparql,dbml,hql,kql,ts,tsx,js,jsx,py,java}'
+    - '**/redis*.conf'
+    - '**/firestore.{rules,indexes.json}'
+    - '**/migrations/**'
 ---
 
 # Database Persistence

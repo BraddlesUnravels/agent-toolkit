@@ -43,7 +43,7 @@ Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` 
 | --- | --- | --- |
 | **3 custom agents** | Coordinator, independent reviewer and application-security specialist | [`agents/`](agents/) |
 | **6 agent skills** | Architecture readiness, engineering investigation, database change, SSR response verification, repository scaffolding and Azure infrastructure | [`skills/`](skills/) |
-| **15 modular instructions** | Engineering conventions covering code quality, TypeScript, APIs, database changes, security, testing, reliability and agent operation | [`instructions/`](instructions/) |
+| **15 modular standards** | Engineering conventions covering code quality, TypeScript, APIs, database changes, security, testing, reliability and agent operation | [`standards/`](standards/) |
 | **Installer** | User/project installation, dry-run, updates, integrity checks and uninstall | [`scripts/install.mjs`](scripts/install.mjs) |
 
 ### Design principles
@@ -51,9 +51,12 @@ Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` 
 - **Relevant context, not blanket instructions:** Use file-scoped instructions and on-demand skills where appropriate.
 - **Agents only when justified:** Add a distinct agent for a real responsibility, authority, toolset or context boundary.
 - **Preserve review independence:** Keep security, review and verification boundaries meaningful.
-- **One canonical source:** Maintain the toolkit here; install compatible files into Copilot's native discovery paths.
+- **One canonical source:** Maintain agents and standards in directory-per-component form; compile them into Copilot-native files for installation.
 
-See [authoring principles](AUTHORING_PRINCIPLES.md) for the rationale. This document is maintenance guidance, not an always-on runtime instruction.
+See [authoring principles](AUTHORING_PRINCIPLES.md), the
+[canonical format](docs/canonical-format.md) and the
+[adapter architecture](docs/adapters/architecture.md). This material is
+maintenance guidance, not an always-on runtime instruction.
 
 The Application Security Engineer inherits the assessment tools available to its Copilot session rather than relying on a closed tool allowlist. It must report browser-dependent checks as untested when no browser tooling is available and must not use inherited write-capable tools to modify the candidate application.
 
@@ -114,7 +117,9 @@ These checks distinguish *files installed* from *components discovered*. Automat
 
 ## Repository guidance
 
-- Source files under `agents/`, `skills/` and `instructions/` are authoritative; do not edit installed copies and expect those edits to persist through updates.
+- Source files under `agents/<id>/AGENT.md`, `standards/<id>/STANDARD.md` and
+  `skills/<name>/SKILL.md` are authoritative; do not edit installed copies and
+  expect those edits to persist through updates.
 - Preserve approved component content and avoid adding agents or globally loaded instructions without a clear benefit.
 - See [installation documentation](docs/installation.md) and [activation matrix](docs/activation-matrix.md) for further context. Confirm platform-specific details against your installed Copilot CLI version.
 

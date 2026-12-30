@@ -30,7 +30,12 @@ Install:
 node install.mjs install --scope user
 ```
 
-The standalone script automatically retrieves the latest `main` branch archive from this public GitHub repository and selects the supported agents, skills and instructions from that archive. **The archive contains the repository snapshot**, although only toolkit component files are written to Copilot destinations. No manual SHA maintenance is required.
+The standalone script automatically retrieves the latest `main` branch archive
+from this public GitHub repository and compiles its canonical agents, standards
+and skills. **The archive contains the repository snapshot**, but it is data:
+the installer never imports or executes repository scripts from it. Only
+adapter-rendered native component files are written to Copilot destinations. No
+manual SHA maintenance is required.
 
 The installer itself is **not self-updating**. Download `install.mjs` again when the installer's code changes; rerunning an already downloaded copy updates the toolkit content it fetches.
 
@@ -54,7 +59,9 @@ node scripts/install.mjs install --scope user --dry-run
 node scripts/install.mjs install --scope user
 ```
 
-When the script finds `agents/`, `skills/` and `instructions/` next to its parent directory, it uses those local sources. Otherwise it uses the remote source. To **force remote mode**, supply `--github` or `--ref`.
+When the script finds `agents/`, `standards/` and `skills/` next to its parent
+directory, it compiles those local sources. Otherwise it uses the remote source.
+To **force remote mode**, supply `--github` or `--ref`.
 
 ### Override the remote source
 
@@ -68,7 +75,9 @@ node install.mjs install --scope user --github OWNER/REPO --ref main --dry-run
 
 ## What gets installed
 
-The installer selects the three known agent IDs, six known skill directories (including any files in them) and all `*.instructions.md` files recursively under `instructions/`. It keeps the original relative layout:
+The compiler requires the Stage 01 live inventory of three agents, 15 standards
+and six skills. The Copilot adapter keeps the baseline native relative layout;
+canonical source paths are different:
 
 | Component | User scope | Project scope |
 | --- | --- | --- |
@@ -79,7 +88,10 @@ The installer selects the three known agent IDs, six known skill directories (in
 
 `<COPILOT_HOME>` is the value of `COPILOT_HOME` if set, otherwise `~/.copilot`. The installer resolves symlinks at the installation **root** to their physical directory (including an external drive), while rejecting symlinks **inside** managed destination paths. A broken root symlink is an error.
 
-The installer does **not** install `AUTHORING_PRINCIPLES.md`, other docs, `README.md`, the installer itself, or overwrite/create `copilot-instructions.md`. It does not manage CLI credentials, settings, MCP servers or sessions.
+The installer does **not** install canonical `AGENT.md`/`STANDARD.md` source
+files, `AUTHORING_PRINCIPLES.md`, other docs, `README.md`, the installer itself,
+or overwrite/create `copilot-instructions.md`. It does not manage CLI
+credentials, settings, MCP servers or sessions.
 
 ## Inspect, update, verify and uninstall
 
@@ -133,6 +145,8 @@ After updating an instruction file, start a new session (or resume one after exi
 - When a personal and project agent share a filename-derived ID, the **personal agent takes precedence**.
 - Some instruction globs deliberately match broad code categories, not just relevant task semantics. The activation matrix documents their actual coverage and known pattern issues.
 - Frontmatter validation checks required fields and nonempty `applyTo` entries; it does not establish the semantic correctness of a glob or prove runtime activation.
+- Canonical metadata validation rejects unknown or contradictory fields before
+  Copilot rendering. Copilot `applyTo` exists only in generated output.
 - Private GitHub archives, concurrent destination modification and automatic behavioural verification are outside this installer's current guarantees.
 
 ## References

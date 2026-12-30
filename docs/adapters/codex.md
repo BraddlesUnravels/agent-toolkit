@@ -1,5 +1,11 @@
 # Codex CLI adapter: design and implementation plan
 
+> [!NOTE]
+> This is a historical, unimplemented design. Its references to Copilot-native
+> `agents/*.agent.md` and `instructions/` as canonical source were superseded
+> by [the implemented canonical format](../canonical-format.md). Any future
+> implementation must consume `ToolkitIR v1`, not the old source layout.
+
 **Status:** proposed; nothing in this document is implemented.
 **Decision:** add one small adapter module, `scripts/adapters/codex.mjs`, and a `--harness codex` value to the existing installer. Reuse the installer's source, validation, conflict, journal and manifest code. Do not introduce an intermediate representation, wrappers or generated configuration.
 

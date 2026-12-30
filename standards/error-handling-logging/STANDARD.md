@@ -1,5 +1,10 @@
 ---
-applyTo: "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,java}"
+id: error-handling-logging
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,java}'
 ---
 
 # Error Handling and Logging

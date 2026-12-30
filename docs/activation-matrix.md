@@ -5,7 +5,10 @@ This document describes how the Agent Toolkit's instructions, skills and custom 
 
 It distinguishes configured applicability from actual runtime activation.
 
-The source files and their frontmatter are authoritative. This matrix documents the current toolkit; it does not independently establish that Copilot has loaded or invoked every component.
+The canonical component directories and metadata are authoritative. The Copilot
+adapter translates them into native `*.instructions.md` and `*.agent.md` files.
+This matrix documents the current toolkit; it does not independently establish
+that Copilot has loaded or invoked every component.
 
 ## Activation model
 
@@ -29,7 +32,8 @@ The toolkit contains 15 instruction files in three groups:
 - Engineering: 8
 - Languages and frameworks: 3
 
-Instruction files use YAML `applyTo` patterns. In Copilot CLI 1.0.129, the
+Canonical standards use `activation.patterns`; the Copilot adapter emits those
+patterns as YAML `applyTo`. In Copilot CLI 1.0.129, the
 file-reading tool viewing a matching path is sufficient for path activation; an
 edit is not required.
 
@@ -52,10 +56,10 @@ They therefore have broad file applicability rather than task-specific routing.
 | `review-verification` | Evidence-based review and risk-proportionate verification. |
 | `test-design` | Meaningful, behaviour-focused tests and regression coverage. |
 
-Source directory:
+Canonical source directories:
 
 ```text
-instructions/core/
+standards/{agent-operations,implementation-readability,review-verification,test-design}/
 ```
 
 These instructions establish general engineering expectations.
@@ -75,10 +79,10 @@ These instructions establish general engineering expectations.
 | `error-handling-logging` | TS/TSX/MTS/CTS, JS/JSX/MJS/CJS, Python and Java files | Expected errors, propagation and centralised logging. |
 | `runtime-configuration` | Configuration directories and recognised settings files | Configuration validation and safe environment handling. |
 
-Source directory:
+Canonical source directories:
 
 ```text
-instructions/engineering/
+standards/<engineering-standard>/
 ```
 
 The actual YAML patterns determine applicability. The categories above are summaries, not replacements for those patterns.
@@ -124,10 +128,10 @@ expansion and verify that form instead.
 | `typescript` | `**/*.{ts,tsx,mts,cts},**/tsconfig*.json` | Type safety, public contracts and module conventions. |
 | `ui-state-accessibility` | `**/*.{tsx,jsx,html,css,scss,mdx},**/*.component.ts` | UI state, accessibility and interaction behaviour. |
 
-Source directory:
+Canonical source directories:
 
 ```text
-instructions/languages-and-frameworks/
+standards/{optional-values,typescript,ui-state-accessibility}/
 ```
 
 These instructions are selected by applicable file paths, not by framework names mentioned in a user's prompt.
@@ -313,7 +317,7 @@ The toolkit contains three custom agent profiles.
 | `independent-reviewer` | Independent assessment and evidence-backed verdict | Formal review of a defined implementation candidate. |
 | `appsec-engineer` | Authorised hands-on application security assessment | Security testing that requires a distinct assessment responsibility and toolset. |
 
-Source directory:
+Canonical source directory:
 
 ```text
 agents/
@@ -345,20 +349,24 @@ Do not invoke it merely because a task touches application code or includes rout
 
 ### Invocation configuration
 
-All three current agent profiles declare:
+All three current canonical agent profiles declare:
 
 ```yaml
-disable-model-invocation: false
+invocation:
+  automatic: true
+  explicit: true
 ```
 
-This permits model-selected invocation.
+The Copilot adapter translates that to model-selected invocation being enabled
+while retaining the default explicit invocation behaviour.
 
 It does not require Copilot to select the agent or guarantee that an eligible agent will be invoked.
 
 The current profiles also declare:
 
 ```yaml
-include-custom-instructions: true
+instructions:
+  inherit: true
 ```
 
 Custom instructions remain subject to the relevant Copilot discovery and applicability mechanisms.

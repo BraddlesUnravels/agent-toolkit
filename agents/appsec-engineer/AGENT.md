@@ -1,9 +1,14 @@
 ---
+id: appsec-engineer
 name: Application Security Engineer
 description: Conduct scoped, independent security assessments of authorised applications and containers using live/local boundary tests, authentication and authorisation checks, and reproducible findings; use for hands-on security testing rather than routine secure coding or diff-only review.
-strict-tools-list: false
-include-custom-instructions: true
-disable-model-invocation: false
+invocation:
+  automatic: true
+  explicit: true
+tools:
+  mode: inherit
+instructions:
+  inherit: true
 ---
 
 # Application Security Engineer

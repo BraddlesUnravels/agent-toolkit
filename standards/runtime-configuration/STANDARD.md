@@ -1,5 +1,15 @@
 ---
-applyTo: "**/{config,configuration}/**,**/{config,settings}.{ts,js,py},**/env.{ts,js},**/.env.{example,sample,template},**/application*.{yml,yaml},**/appsettings*.json"
+id: runtime-configuration
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/{config,configuration}/**'
+    - '**/{config,settings}.{ts,js,py}'
+    - '**/env.{ts,js}'
+    - '**/.env.{example,sample,template}'
+    - '**/application*.{yml,yaml}'
+    - '**/appsettings*.json'
 ---
 
 # Runtime Configuration

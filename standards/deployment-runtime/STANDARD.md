@@ -1,5 +1,15 @@
 ---
-applyTo: "**/{Dockerfile,Procfile,fly.toml,render.yaml},**/Dockerfile.*,**/{compose,docker-compose*,serverless}.{yml,yaml},**/{k8s,kubernetes,helm,charts,deploy,deployment,infra,infrastructure}/**,**/*.{tf,bicep},**/.github/workflows/*{deploy,release}*.{yml,yaml}"
+id: deployment-runtime
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/{Dockerfile,Procfile,fly.toml,render.yaml}'
+    - '**/Dockerfile.*'
+    - '**/{compose,docker-compose*,serverless}.{yml,yaml}'
+    - '**/{k8s,kubernetes,helm,charts,deploy,deployment,infra,infrastructure}/**'
+    - '**/*.{tf,bicep}'
+    - '**/.github/workflows/*{deploy,release}*.{yml,yaml}'
 ---
 
 # Deployment and Runtime Lifecycle

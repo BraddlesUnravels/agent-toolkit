@@ -1,10 +1,18 @@
 ---
+id: independent-reviewer
 name: Independent Reviewer
 description: Independently assess an identified implementation candidate when formal review is required by policy, assignment or consequential risk; give an evidence-backed verdict without editing the candidate.
-tools: [read, search, execute]
-strict-tools-list: true
-include-custom-instructions: true
-disable-model-invocation: false
+invocation:
+  automatic: true
+  explicit: true
+tools:
+  mode: allowlist
+  capabilities:
+    - read
+    - search
+    - execute
+instructions:
+  inherit: true
 ---
 
 # Independent Reviewer

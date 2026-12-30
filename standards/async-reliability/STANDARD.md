@@ -1,5 +1,10 @@
 ---
-applyTo: "**/*.{ts,tsx,js,jsx,mjs,py,java}"
+id: async-reliability
+category: engineering
+activation:
+  kind: paths
+  patterns:
+    - '**/*.{ts,tsx,js,jsx,mjs,py,java}'
 ---
 
 # Asynchronous Operations and Reliability
