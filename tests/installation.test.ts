@@ -43,9 +43,11 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
     const emptyStatus = run(["status", "--scope", "project", "--repo", repo]);
     assert.equal(emptyStatus.status, 0);
     assert.match(emptyStatus.stdout, /Target:/);
+    assert.match(emptyStatus.stdout, /No toolkit installation recorded/);
 
     const emptyVerify = run(["verify", "--scope", "project", "--repo", repo]);
     assert.equal(emptyVerify.status, 1);
+    assert.match(emptyVerify.stderr, /Verify failed: no installation recorded/);
 
     const preview = run([
       "install",
@@ -943,7 +945,10 @@ globalThis.fetch = async () => ({
     );
 
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Source: Fixture\/Toolkit@fixture-ref/);
+    assert.match(
+      result.stdout,
+      /Source: Fixture\/Toolkit@fixture-ref \(commit unknown\)/,
+    );
     assert.match(result.stdout, /24 change\(s\), 0 conflict\(s\)/);
     assert.doesNotMatch(result.stderr, /remote archive code executed/);
     assert.equal(

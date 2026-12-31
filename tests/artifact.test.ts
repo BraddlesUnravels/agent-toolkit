@@ -36,6 +36,14 @@ test("the generated installer runs from an isolated directory without node_modul
     );
 
     assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^agent-toolkit installer 0\.5\.0\n/m);
+    const version = spawnSync(
+      process.execPath,
+      [path.join(isolated, "install.mjs"), "--version"],
+      { cwd: isolated, encoding: "utf8", env: { ...process.env, HOME: root } },
+    );
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout, "0.5.0\n");
     assert.deepEqual(await readdir(isolated), ["install.mjs"]);
   });
 });

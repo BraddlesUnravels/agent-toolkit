@@ -1,6 +1,13 @@
 import path from "node:path";
 
 import type { RootRequest } from "../../contracts/types";
+import {
+  claudeCodeHome,
+  codexHome,
+  codexUserSkillsRoot,
+  conflictingHomes,
+  copilotHome,
+} from "../harness-homes";
 
 export function locateClaudeCodeRoot({
   scope,
@@ -21,16 +28,12 @@ export function locateClaudeCodeRoot({
     };
   }
 
-  const root = env.CLAUDE_CONFIG_DIR || path.join(homeDirectory, ".claude");
-
-  if (!path.isAbsolute(root)) {
-    throw Error("CLAUDE_CONFIG_DIR must be an absolute path");
-  }
-
-  const copilotRoot = env.COPILOT_HOME ?? path.join(homeDirectory, ".copilot");
-
   return {
-    root,
-    conflictingRoots: path.isAbsolute(copilotRoot) ? [copilotRoot] : [],
+    root: claudeCodeHome(env, homeDirectory),
+    conflictingRoots: conflictingHomes([
+      () => copilotHome(env, homeDirectory),
+      () => codexHome(env, homeDirectory),
+      () => codexUserSkillsRoot(env, homeDirectory),
+    ]),
   };
 }

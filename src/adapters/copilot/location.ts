@@ -1,5 +1,12 @@
 import path from "node:path";
 import type { RootRequest } from "../../contracts/types";
+import {
+  claudeCodeHome,
+  codexHome,
+  codexUserSkillsRoot,
+  conflictingHomes,
+  copilotHome,
+} from "../harness-homes";
 
 /**
  * Pure Copilot root selection. The caller resolves physical paths and checks
@@ -18,7 +25,11 @@ export function locateCopilotRoot({
   repo,
   env,
   homeDirectory,
-}: RootRequest): { root: string; requiredDirectory?: string } {
+}: RootRequest): {
+  root: string;
+  requiredDirectory?: string;
+  conflictingRoots?: string[];
+} {
   if (scope === "project") {
     const repository = path.resolve(repo ?? "");
 
@@ -28,11 +39,12 @@ export function locateCopilotRoot({
     };
   }
 
-  const home = env.COPILOT_HOME || path.join(homeDirectory, ".copilot");
-
-  if (!path.isAbsolute(home)) {
-    throw Error("COPILOT_HOME must be an absolute path");
-  }
-
-  return { root: home };
+  return {
+    root: copilotHome(env, homeDirectory),
+    conflictingRoots: conflictingHomes([
+      () => claudeCodeHome(env, homeDirectory),
+      () => codexHome(env, homeDirectory),
+      () => codexUserSkillsRoot(env, homeDirectory),
+    ]),
+  };
 }

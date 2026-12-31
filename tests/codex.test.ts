@@ -389,3 +389,55 @@ test("should block Codex name collisions before either root writes", async () =>
   duplicate.agents.push(structuredClone(duplicate.agents[0]));
   assert.throws(() => renderCodex(duplicate), /Duplicate rendered target/);
 });
+
+test("should install alongside an escaped non-colliding Codex identity", async () => {
+  await withTemporaryRoot("agent-toolkit-codex-escaped-", async (root) => {
+    const locations = await resolveTargetRoots(
+      codexAdapter,
+      { scope: "project", repo: root },
+      { env: {}, homeDirectory: root },
+    );
+    const foreign = path.join(root, ".codex/agents/mine.toml");
+    await mkdir(path.dirname(foreign), { recursive: true });
+    await writeFile(
+      foreign,
+      'name = "API \\"reviewer\\""\ndescription = "foreign"\ndeveloper_instructions = "unchanged"\n',
+    );
+
+    const report = await executeLifecycle(
+      "install",
+      renderCodex(await liveIr(), { targetLocations: locations }),
+      { acceptDegraded: true },
+    );
+    assert.equal(report.conflicts.length, 0);
+    assert.equal(await exists(path.join(root, ".agents")), true);
+    assert.equal(await exists(path.join(root, ".codex/.agent-toolkit")), true);
+  });
+});
+
+test("should preserve case-insensitive Codex identity collisions", async () => {
+  await withTemporaryRoot("agent-toolkit-codex-case-", async (root) => {
+    const locations = await resolveTargetRoots(
+      codexAdapter,
+      { scope: "project", repo: root },
+      { env: {}, homeDirectory: root },
+    );
+    const conflict = path.join(root, ".codex/agents/dup.toml");
+    await mkdir(path.dirname(conflict), { recursive: true });
+    await writeFile(
+      conflict,
+      'name = "Coordinator"\ndescription = "foreign"\ndeveloper_instructions = "unchanged"\n',
+    );
+
+    await assert.rejects(
+      executeLifecycle(
+        "install",
+        renderCodex(await liveIr(), { targetLocations: locations }),
+        { acceptDegraded: true },
+      ),
+      /Native name collision: agents\/dup\.toml declares "Coordinator"/,
+    );
+    assert.equal(await exists(path.join(root, ".agents")), false);
+    assert.equal(await exists(path.join(root, ".codex/.agent-toolkit")), false);
+  });
+});

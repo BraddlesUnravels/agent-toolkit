@@ -4,7 +4,7 @@
 
 
 // src/main.ts
-import { realpath as realpath2 } from "node:fs/promises";
+import { realpath as realpath3 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 // src/cli/main.ts
@@ -335,7 +335,53 @@ function claudeCodeActivationRequirements(ir) {
 }
 
 // src/adapters/claude-code/location.ts
+import path2 from "node:path";
+
+// src/adapters/harness-homes.ts
 import path from "node:path";
+function configuredHome(value, fallback, variable) {
+  const root = value || fallback;
+  if (!path.isAbsolute(root)) {
+    throw Error(`${variable} must be an absolute path`);
+  }
+  return root;
+}
+function copilotHome(env, homeDirectory) {
+  return configuredHome(
+    env.COPILOT_HOME,
+    path.join(homeDirectory, ".copilot"),
+    "COPILOT_HOME"
+  );
+}
+function claudeCodeHome(env, homeDirectory) {
+  return configuredHome(
+    env.CLAUDE_CONFIG_DIR,
+    path.join(homeDirectory, ".claude"),
+    "CLAUDE_CONFIG_DIR"
+  );
+}
+function codexHome(env, homeDirectory) {
+  return configuredHome(
+    env.CODEX_HOME,
+    path.join(homeDirectory, ".codex"),
+    "CODEX_HOME"
+  );
+}
+function codexUserSkillsRoot(_env, homeDirectory) {
+  return path.join(homeDirectory, ".agents");
+}
+function conflictingHomes(resolvers) {
+  const roots = [];
+  for (const resolve of resolvers) {
+    try {
+      roots.push(resolve());
+    } catch {
+    }
+  }
+  return roots;
+}
+
+// src/adapters/claude-code/location.ts
 function locateClaudeCodeRoot({
   scope,
   repo,
@@ -343,20 +389,19 @@ function locateClaudeCodeRoot({
   homeDirectory
 }) {
   if (scope === "project") {
-    const repository = path.resolve(repo ?? "");
+    const repository = path2.resolve(repo ?? "");
     return {
-      root: path.join(repository, ".claude"),
+      root: path2.join(repository, ".claude"),
       requiredDirectory: repository
     };
   }
-  const root = env.CLAUDE_CONFIG_DIR || path.join(homeDirectory, ".claude");
-  if (!path.isAbsolute(root)) {
-    throw Error("CLAUDE_CONFIG_DIR must be an absolute path");
-  }
-  const copilotRoot = env.COPILOT_HOME ?? path.join(homeDirectory, ".copilot");
   return {
-    root,
-    conflictingRoots: path.isAbsolute(copilotRoot) ? [copilotRoot] : []
+    root: claudeCodeHome(env, homeDirectory),
+    conflictingRoots: conflictingHomes([
+      () => copilotHome(env, homeDirectory),
+      () => codexHome(env, homeDirectory),
+      () => codexUserSkillsRoot(env, homeDirectory)
+    ])
   };
 }
 
@@ -645,27 +690,22 @@ function codexActivationRequirements(ir) {
 }
 
 // src/adapters/codex/location.ts
-import path2 from "node:path";
+import path3 from "node:path";
 var CODEX_AGENT_ALLOWED_PATHS = ["agents/", "agent-toolkit/"];
 var CODEX_SKILL_ALLOWED_PATHS = ["skills/"];
-function codexHome(env, homeDirectory) {
-  const root = env.CODEX_HOME || path2.join(homeDirectory, ".codex");
-  if (!path2.isAbsolute(root)) {
-    throw Error("CODEX_HOME must be an absolute path");
-  }
-  return root;
-}
 function locateCodexTargets({
   scope,
   repo,
   env,
   homeDirectory
 }) {
-  const repository = path2.resolve(repo ?? "");
-  const codexRoot = scope === "project" ? path2.join(repository, ".codex") : codexHome(env, homeDirectory);
-  const skillsRoot = scope === "project" ? path2.join(repository, ".agents") : path2.join(homeDirectory, ".agents");
-  const configuredCopilotRoot = scope === "user" ? env.COPILOT_HOME ?? path2.join(homeDirectory, ".copilot") : void 0;
-  const conflictingRoots = configuredCopilotRoot && path2.isAbsolute(configuredCopilotRoot) ? [configuredCopilotRoot] : [];
+  const repository = path3.resolve(repo ?? "");
+  const codexRoot = scope === "project" ? path3.join(repository, ".codex") : codexHome(env, homeDirectory);
+  const skillsRoot = scope === "project" ? path3.join(repository, ".agents") : codexUserSkillsRoot(env, homeDirectory);
+  const conflictingRoots = scope === "user" ? conflictingHomes([
+    () => copilotHome(env, homeDirectory),
+    () => claudeCodeHome(env, homeDirectory)
+  ]) : [];
   const requiredDirectory = scope === "project" ? repository : void 0;
   return [
     {
@@ -872,7 +912,7 @@ var codexAdapter = {
 };
 
 // src/adapters/copilot/location.ts
-import path3 from "node:path";
+import path4 from "node:path";
 function locateCopilotRoot({
   scope,
   repo,
@@ -880,17 +920,20 @@ function locateCopilotRoot({
   homeDirectory
 }) {
   if (scope === "project") {
-    const repository = path3.resolve(repo ?? "");
+    const repository = path4.resolve(repo ?? "");
     return {
-      root: path3.join(repository, ".github"),
+      root: path4.join(repository, ".github"),
       requiredDirectory: repository
     };
   }
-  const home = env.COPILOT_HOME || path3.join(homeDirectory, ".copilot");
-  if (!path3.isAbsolute(home)) {
-    throw Error("COPILOT_HOME must be an absolute path");
-  }
-  return { root: home };
+  return {
+    root: copilotHome(env, homeDirectory),
+    conflictingRoots: conflictingHomes([
+      () => claudeCodeHome(env, homeDirectory),
+      () => codexHome(env, homeDirectory),
+      () => codexUserSkillsRoot(env, homeDirectory)
+    ])
+  };
 }
 
 // src/adapters/copilot/compatibility.ts
@@ -1243,8 +1286,8 @@ function emptyRenderResult(harness, root) {
 }
 
 // src/source/local.ts
-import { readdir, readFile } from "node:fs/promises";
-import path4 from "node:path";
+import { readFile, realpath, readdir } from "node:fs/promises";
+import path5 from "node:path";
 
 // src/shared/fs.ts
 import { lstat } from "node:fs/promises";
@@ -1281,6 +1324,7 @@ var SKILL_METADATA_KEYS = /* @__PURE__ */ new Set([
 ]);
 
 // src/source/local.ts
+var MAX_PACKAGE_JSON_BYTES = 64 * 1024;
 async function readLocalTree(directory, prefix = "") {
   const info = await statOrNull(directory);
   if (!info?.isDirectory() || info.isSymbolicLink()) {
@@ -1291,8 +1335,8 @@ async function readLocalTree(directory, prefix = "") {
     if (entry.name === ".DS_Store" || entry.name.startsWith("._")) {
       continue;
     }
-    const name = path4.posix.join(prefix, entry.name);
-    const file = path4.join(directory, entry.name);
+    const name = path5.posix.join(prefix, entry.name);
+    const file = path5.join(directory, entry.name);
     if (entry.isDirectory()) {
       for (const [key, bytes] of await readLocalTree(file, name)) {
         results.set(key, bytes);
@@ -1307,17 +1351,97 @@ async function readLocalTree(directory, prefix = "") {
 }
 async function hasLocalSources(sourceRoot) {
   const sources = await Promise.all(
-    CANONICAL_ROOTS.map((name) => statOrNull(path4.join(sourceRoot, name)))
+    CANONICAL_ROOTS.map((name) => statOrNull(path5.join(sourceRoot, name)))
   );
   return sources.every(
     (info) => info?.isDirectory() === true && !info.isSymbolicLink()
   );
 }
+function isInside(parent, child) {
+  const relative = path5.relative(parent, child);
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path5.sep}`) && !path5.isAbsolute(relative);
+}
+async function installerBelongsToCheckout(sourceRoot, installerPath) {
+  const installer = await statOrNull(installerPath);
+  const scripts = await statOrNull(path5.join(sourceRoot, "scripts"));
+  const src = await statOrNull(path5.join(sourceRoot, "src"));
+  if (!installer?.isFile() || installer.isSymbolicLink() || !scripts?.isDirectory() || scripts.isSymbolicLink() || !src?.isDirectory() || src.isSymbolicLink())
+    return false;
+  try {
+    const [installerReal, scriptsReal, srcReal] = await Promise.all([
+      realpath(installerPath),
+      realpath(path5.join(sourceRoot, "scripts")),
+      realpath(path5.join(sourceRoot, "src"))
+    ]);
+    return isInside(scriptsReal, installerReal) || isInside(srcReal, installerReal);
+  } catch {
+    return false;
+  }
+}
+function hasDuplicateJsonKeys(json) {
+  const containers = [];
+  for (let index = 0; index < json.length; index++) {
+    const character = json[index];
+    if (character === '"') {
+      const start = index++;
+      while (index < json.length && json[index] !== '"') {
+        if (json[index] === "\\") index++;
+        index++;
+      }
+      if (index >= json.length) return false;
+      const container = containers.at(-1);
+      if (container?.keys && container.expectingKey) {
+        const key = JSON.parse(json.slice(start, index + 1));
+        if (typeof key !== "string" || container.keys.has(key)) return true;
+        container.keys.add(key);
+        container.expectingKey = false;
+      }
+      continue;
+    }
+    if (character === "{") {
+      containers.push({ closer: "}", keys: /* @__PURE__ */ new Set(), expectingKey: true });
+    } else if (character === "[") {
+      containers.push({ closer: "]", keys: null, expectingKey: false });
+    } else if (character === "}" || character === "]") {
+      const container = containers.at(-1);
+      if (container?.closer === character) containers.pop();
+    } else if (character === ",") {
+      const container = containers.at(-1);
+      if (container?.keys) container.expectingKey = true;
+    }
+  }
+  return false;
+}
+async function isToolkitCheckout(sourceRoot, installerPath) {
+  const [root, packageFile, srcDirectory, mainFile, localSources] = await Promise.all([
+    statOrNull(sourceRoot),
+    statOrNull(path5.join(sourceRoot, "package.json")),
+    statOrNull(path5.join(sourceRoot, "src")),
+    statOrNull(path5.join(sourceRoot, "src/main.ts")),
+    hasLocalSources(sourceRoot)
+  ]);
+  if (!root?.isDirectory() || root.isSymbolicLink() || !packageFile?.isFile() || packageFile.isSymbolicLink() || packageFile.size > MAX_PACKAGE_JSON_BYTES || !srcDirectory?.isDirectory() || srcDirectory.isSymbolicLink() || !mainFile?.isFile() || mainFile.isSymbolicLink() || !localSources)
+    return false;
+  let packageValue;
+  try {
+    const packageJson = await readFile(
+      path5.join(sourceRoot, "package.json"),
+      "utf8"
+    );
+    if (hasDuplicateJsonKeys(packageJson)) return false;
+    packageValue = JSON.parse(packageJson);
+  } catch {
+    return false;
+  }
+  if (!isRecord(packageValue) || packageValue.name !== "agent-toolkit")
+    return false;
+  return installerPath === void 0 || await installerBelongsToCheckout(sourceRoot, installerPath);
+}
 async function readCanonicalTree(directory) {
   const files = /* @__PURE__ */ new Map();
   for (const root of CANONICAL_ROOTS) {
     for (const [name, bytes] of await readLocalTree(
-      path4.join(directory, root),
+      path5.join(directory, root),
       root
     )) {
       files.set(name, bytes);
@@ -1326,7 +1450,11 @@ async function readCanonicalTree(directory) {
   return files;
 }
 async function localSource(sourceRoot) {
-  return { files: await readCanonicalTree(sourceRoot), revision: "local" };
+  return {
+    files: await readCanonicalTree(sourceRoot),
+    revision: "local",
+    commit: null
+  };
 }
 
 // src/source/remote.ts
@@ -1339,13 +1467,13 @@ function validateComponentId(id, location2) {
   }
   return id;
 }
-function validateRelativeResource(path12, location2) {
-  if (typeof path12 !== "string" || !path12 || path12.includes("\\") || path12.includes("\0") || path12.startsWith("/") || path12.split("/").some(
+function validateRelativeResource(path14, location2) {
+  if (typeof path14 !== "string" || !path14 || path14.includes("\\") || path14.includes("\0") || path14.startsWith("/") || path14.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
   )) {
-    throw Error(`Unsafe component resource: ${location2}/${path12}`);
+    throw Error(`Unsafe component resource: ${location2}/${path14}`);
   }
-  return path12;
+  return path14;
 }
 
 // src/source/archive.ts
@@ -1368,6 +1496,22 @@ function paxFields(data) {
     at += length;
   }
   return fields;
+}
+function readArchiveCommit(tar) {
+  if (tar.length < 512) return null;
+  const header = tar.subarray(0, 512);
+  if (String.fromCharCode(header[156]) !== "g") return null;
+  const rawSize = tarText(header, 124, 12).trim();
+  if (!/^[0-7]+$/.test(rawSize)) return null;
+  const size = Number.parseInt(rawSize, 8);
+  const end = 512 + size;
+  if (!Number.isSafeInteger(size) || end > tar.length) return null;
+  try {
+    const commit = paxFields(tar.subarray(512, end)).comment;
+    return /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
 }
 function assertHeaderChecksum(header) {
   const stored = tarText(header, 148, 8).trim();
@@ -1413,7 +1557,8 @@ function extractToolkitArchive(tar) {
     const data = tar.subarray(start, end);
     const prefix = tarText(header, 345, 155);
     const originalName = `${prefix ? `${prefix}/` : ""}${tarText(header, 0, 100)}`;
-    if (type === "x") {
+    if (type === "g") {
+    } else if (type === "x") {
       extended = paxFields(data);
     } else if (type === "L") {
       longName = data.toString("utf8").replace(/\0.*$/s, "").trimEnd();
@@ -1452,6 +1597,9 @@ function extractToolkitArchive(tar) {
 var MAX_COMPRESSED_BYTES = 20 * 1024 * 1024;
 var MAX_TAR_BYTES = 100 * 1024 * 1024;
 var REMOTE_TIMEOUT_MS = 3e4;
+function normalizedRef(ref) {
+  return /^[0-9a-fA-F]{40}$/.test(ref) ? ref.toLowerCase() : ref;
+}
 function archiveRefs(ref) {
   return /^[0-9a-f]{40}$/.test(ref) || ref.startsWith("refs/") ? [ref] : [`refs/heads/${ref}`, `refs/tags/${ref}`];
 }
@@ -1464,8 +1612,15 @@ async function fetchArchive(repo, ref, fetchImpl, signal) {
     if (response.ok || response.status !== 404) break;
   }
   if (!response?.ok) {
+    if (response?.status === 404 && /^[0-9a-fA-F]{7,39}$/.test(ref)) {
+      throw Error(
+        `GitHub ref "${ref}" was not found. Abbreviated commit SHAs are not supported; pass the full 40-character SHA.`
+      );
+    }
     throw Error(`GitHub archive HTTP ${response?.status}`);
   }
+  if (response.body === null)
+    throw Error("GitHub archive response had no body");
   const chunks = [];
   let total = 0;
   for await (const chunk of response.body) {
@@ -1477,14 +1632,13 @@ async function fetchArchive(repo, ref, fetchImpl, signal) {
   }
   return Buffer.concat(chunks);
 }
-function unpackGithubArchive(compressed) {
-  return extractToolkitArchive(
-    gunzipSync(compressed, { maxOutputLength: MAX_TAR_BYTES })
-  );
+function inflateGithubArchive(compressed) {
+  return gunzipSync(compressed, { maxOutputLength: MAX_TAR_BYTES });
 }
 async function remoteSource(repo, ref, fetchImpl = globalThis.fetch, timeoutMs = REMOTE_TIMEOUT_MS) {
   const controller = new AbortController();
   let timer;
+  const revision = normalizedRef(ref);
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => {
       controller.abort();
@@ -1494,30 +1648,60 @@ async function remoteSource(repo, ref, fetchImpl = globalThis.fetch, timeoutMs =
   let compressed;
   try {
     compressed = await Promise.race([
-      fetchArchive(repo, ref, fetchImpl, controller.signal),
+      fetchArchive(repo, revision, fetchImpl, controller.signal),
       deadline
     ]);
   } finally {
     if (timer !== void 0) clearTimeout(timer);
   }
-  return { files: unpackGithubArchive(compressed), revision: ref };
+  const tar = inflateGithubArchive(compressed);
+  return {
+    files: extractToolkitArchive(tar),
+    revision,
+    commit: /^[0-9a-f]{40}$/.test(revision) ? revision : readArchiveCommit(tar)
+  };
 }
+
+// src/version.ts
+var INSTALLER_VERSION = true ? "0.5.0" : "0.0.0-dev";
 
 // src/app/acquire.ts
 var DEFAULT_GITHUB = "BraddlesUnravels/agent-toolkit";
 var DEFAULT_REF = "main";
-async function acquireSource(options, {
-  sourceRoot,
-  fetchImpl
-}) {
-  const remote = Boolean(options.github || options.ref) || !await hasLocalSources(sourceRoot);
-  if (!remote) {
-    return { source: await localSource(sourceRoot), description: sourceRoot };
+async function acquireSource(options, { sourceRoot, installerPath, fetchImpl, log }) {
+  const explicitlyRemote = Boolean(options.github || options.ref);
+  const canonicalDirectories = !explicitlyRemote && await hasLocalSources(sourceRoot);
+  const trustedCheckout = canonicalDirectories && await isToolkitCheckout(sourceRoot, installerPath);
+  if (trustedCheckout) {
+    return {
+      source: await localSource(sourceRoot),
+      description: sourceRoot,
+      provenance: {
+        kind: "local",
+        commit: null,
+        installer: INSTALLER_VERSION
+      }
+    };
   }
   const repository = options.github ?? DEFAULT_GITHUB;
   const ref = options.ref ?? DEFAULT_REF;
+  if (canonicalDirectories && log)
+    log(
+      `NOTE: Ignoring canonical-looking directories at ${sourceRoot}: not an agent-toolkit checkout. Using ${repository}@${ref}.`
+    );
   const source = await remoteSource(repository, ref, fetchImpl);
-  return { source, description: `${repository}@${source.revision}` };
+  const commit = source.commit ?? null;
+  return {
+    source,
+    description: `${repository}@${source.revision} (commit ${commit ?? "unknown"})`,
+    provenance: {
+      kind: "github",
+      repository,
+      ref: source.revision,
+      commit,
+      installer: INSTALLER_VERSION
+    }
+  };
 }
 
 // src/compiler/assert.ts
@@ -1867,12 +2051,12 @@ function matchesToolkitGlob(pattern, candidate) {
 
 // src/compiler/metadata.ts
 function componentResources(entries, componentRoot, principal) {
-  return [...entries].filter(([path12]) => path12 !== principal).map(([path12, bytes]) => {
-    const resource = path12.slice(`${componentRoot}/`.length);
+  return [...entries].filter(([path14]) => path14 !== principal).map(([path14, bytes]) => {
+    const resource = path14.slice(`${componentRoot}/`.length);
     validateRelativeResource(resource, componentRoot);
     const basename = resource.split("/").at(-1);
     if (["AGENT.md", "STANDARD.md", "SKILL.md"].includes(basename ?? "")) {
-      throw Error(`Unexpected nested principal: ${path12}`);
+      throw Error(`Unexpected nested principal: ${path14}`);
     }
     return {
       path: resource,
@@ -2177,8 +2361,11 @@ async function compileToolkitDirectory(directory, options = {}) {
   return compileToolkit(await readCanonicalTree(directory), options);
 }
 
+// src/lifecycle/execute.ts
+import { isDeepStrictEqual } from "node:util";
+
 // src/shared/paths.ts
-import path5 from "node:path";
+import path6 from "node:path";
 function managedPath(name) {
   if (typeof name !== "string" || !/^[^\0]+$/.test(name) || name.includes("\\") || name.startsWith("/") || name.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
@@ -2188,7 +2375,7 @@ function managedPath(name) {
   return name;
 }
 function isProtectedPath(target, name) {
-  const basename = path5.posix.basename(name).toLowerCase();
+  const basename = path6.posix.basename(name).toLowerCase();
   if (["agents.md", "claude.md", "settings"].includes(basename) || basename.startsWith("settings.")) {
     return true;
   }
@@ -2197,8 +2384,8 @@ function isProtectedPath(target, name) {
   );
 }
 function pathContains(parent, child) {
-  const relative = path5.relative(parent, child);
-  return relative === "" || relative !== ".." && !relative.startsWith(`..${path5.sep}`) && !path5.isAbsolute(relative);
+  const relative = path6.relative(parent, child);
+  return relative === "" || relative !== ".." && !relative.startsWith(`..${path6.sep}`) && !path6.isAbsolute(relative);
 }
 
 // src/contracts/render-result.ts
@@ -2408,7 +2595,7 @@ function assertCompatibilityPolicy(input, { acceptDegraded = false } = {}) {
 // src/lifecycle/apply.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { link, mkdir as mkdir2, unlink as unlink3, writeFile as writeFile2 } from "node:fs/promises";
-import path8 from "node:path";
+import path10 from "node:path";
 
 // src/lifecycle/fs.ts
 import { randomUUID } from "node:crypto";
@@ -2419,12 +2606,12 @@ import {
   mkdir,
   readdir as readdir2,
   readFile as readFile2,
-  realpath,
+  realpath as realpath2,
   rename,
   unlink,
   writeFile
 } from "node:fs/promises";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/lifecycle/constants.ts
 var MANIFEST = ".agent-toolkit/manifest.json";
@@ -2432,26 +2619,26 @@ var SHA256 = /^[a-f0-9]{64}$/;
 
 // src/lifecycle/fs.ts
 async function physicalDirectory(location2) {
-  let cursor = path6.resolve(location2);
+  let cursor = path7.resolve(location2);
   const missing = [];
   for (; ; ) {
     try {
-      const resolved = await realpath(cursor);
+      const resolved = await realpath2(cursor);
       if (!(await lstat2(resolved)).isDirectory()) {
         throw Error(`Not a directory: ${cursor}`);
       }
-      return path6.join(resolved, ...missing.reverse());
+      return path7.join(resolved, ...missing.reverse());
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error;
       const entry = await statOrNull(cursor);
       if (entry?.isSymbolicLink()) {
         throw Error(`Broken directory symlink: ${cursor}`, { cause: error });
       }
-      const parent = path6.dirname(cursor);
+      const parent = path7.dirname(cursor);
       if (parent === cursor) {
         throw Error(`Cannot resolve directory: ${location2}`, { cause: error });
       }
-      missing.push(path6.basename(cursor));
+      missing.push(path7.basename(cursor));
       cursor = parent;
     }
   }
@@ -2463,11 +2650,11 @@ async function destination(root, relative, allowedPaths) {
       throw Error(`Path is outside the adapter's allowed paths: ${relative}`);
     }
   }
-  const full = path6.resolve(root, ...relative.split("/"));
-  let cursor = path6.parse(full).root;
-  for (const part of path6.relative(cursor, full).split(path6.sep)) {
+  const full = path7.resolve(root, ...relative.split("/"));
+  let cursor = path7.parse(full).root;
+  for (const part of path7.relative(cursor, full).split(path7.sep)) {
     if (!part) continue;
-    cursor = path6.join(cursor, part);
+    cursor = path7.join(cursor, part);
     if ((await statOrNull(cursor))?.isSymbolicLink()) {
       throw Error(`Symlink inside destination: ${cursor}`);
     }
@@ -2483,16 +2670,16 @@ async function installedHash(target, name) {
   }
   return sha256(await readFile2(file));
 }
-async function atomicWrite(file, bytes) {
-  await mkdir(path6.dirname(file), { recursive: true });
-  const temp = path6.join(
-    path6.dirname(file),
-    `.${path6.basename(file)}.${randomUUID()}.tmp`
+async function atomicWrite(file, bytes, { mode = 420 } = {}) {
+  await mkdir(path7.dirname(file), { recursive: true });
+  const temp = path7.join(
+    path7.dirname(file),
+    `.${path7.basename(file)}.${randomUUID()}.tmp`
   );
   try {
     await writeFile(temp, bytes, {
       flag: "wx",
-      mode: 384
+      mode
     });
     await rename(temp, file);
   } finally {
@@ -2511,17 +2698,17 @@ async function assertNoCaseCollision(root, relative) {
     for (const entry of await readdir2(cursor)) {
       if (entry !== part && entry.toLowerCase() === part.toLowerCase()) {
         throw Error(
-          `Case-colliding destination: ${path6.join(cursor, entry)} and ${part}`
+          `Case-colliding destination: ${path7.join(cursor, entry)} and ${part}`
         );
       }
     }
-    cursor = path6.join(cursor, part);
+    cursor = path7.join(cursor, part);
   }
 }
 async function assertWritable(root, relative) {
-  let cursor = path6.dirname(path6.join(root, ...relative.split("/")));
+  let cursor = path7.dirname(path7.join(root, ...relative.split("/")));
   while (!await statOrNull(cursor)) {
-    const parent = path6.dirname(cursor);
+    const parent = path7.dirname(cursor);
     if (parent === cursor) {
       throw Error(`Cannot find writable ancestor for: ${relative}`);
     }
@@ -2537,7 +2724,7 @@ async function assertExistingPathTopology(root, relative) {
   const parts = relative.split("/");
   let cursor = root;
   for (let index = 0; index < parts.length; index++) {
-    cursor = path6.join(cursor, parts[index]);
+    cursor = path7.join(cursor, parts[index]);
     const info = await statOrNull(cursor);
     if (!info) return;
     if (info.isSymbolicLink()) {
@@ -2555,9 +2742,58 @@ async function assertExistingPathTopology(root, relative) {
 
 // src/lifecycle/manifest-store.ts
 import { readFile as readFile3, rmdir, unlink as unlink2 } from "node:fs/promises";
-import path7 from "node:path";
+import path8 from "node:path";
+
+// src/lifecycle/journal.ts
+var pendingRoots = /* @__PURE__ */ new WeakMap();
+function rememberPendingRoot(pending, root) {
+  pendingRoots.set(pending, root);
+}
+function classifyPending(pending, found, targetId) {
+  if (found === pending.after) return { adopt: pending.after };
+  if (found === pending.before) return { adopt: void 0 };
+  const root = pendingRoots.get(pending);
+  throw Error(
+    `Interrupted operation conflict on target ${targetId}` + (root ? ` at ${root}` : "") + `: pending ${pending.action} ${pending.path}. See docs/installation.md#recovering-from-an-interrupted-operation`
+  );
+}
+function reconcileRecovery(recoveries) {
+  for (const { state, adopt } of recoveries) {
+    const { pending } = state.manifest;
+    if (!pending) continue;
+    if (adopt !== void 0) {
+      if (adopt === null) {
+        Reflect.deleteProperty(state.manifest.files, pending.path);
+      } else {
+        state.manifest.files[pending.path] = adopt;
+      }
+    }
+    state.manifest.pending = null;
+  }
+}
 
 // src/lifecycle/manifest.ts
+var SOURCE_KEYS = /* @__PURE__ */ new Set([
+  "kind",
+  "repository",
+  "ref",
+  "commit",
+  "installer"
+]);
+var COMMIT = /^[0-9a-f]{40}$/;
+function isGithubRepository(value) {
+  const parts = value.split("/");
+  if (parts.length !== 2) return false;
+  const [owner, repository] = parts;
+  return /^[A-Za-z0-9-]+$/.test(owner) && /^[A-Za-z0-9_.-]+$/.test(repository) && repository !== "." && repository !== "..";
+}
+function hasControlCharacter(value) {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
 function emptyManifest() {
   return { version: 1, files: {}, pending: null };
 }
@@ -2592,6 +2828,28 @@ function validatePending(pending, target) {
     throw Error("Invalid pending operation");
   }
 }
+function parseManifestSource(value) {
+  if (!isRecord(value) || Object.keys(value).some((key) => !SOURCE_KEYS.has(key)) || value.kind !== "github" && value.kind !== "local" || typeof value.installer !== "string" || value.installer.length === 0 || value.installer.length > 64 || hasControlCharacter(value.installer) || value.commit !== null && (typeof value.commit !== "string" || !COMMIT.test(value.commit)))
+    throw Error("Invalid manifest source record");
+  if (value.kind === "local") {
+    if (value.commit !== null || value.repository !== void 0 || value.ref !== void 0)
+      throw Error("Invalid manifest source record");
+    return {
+      kind: "local",
+      commit: null,
+      installer: value.installer
+    };
+  }
+  if (typeof value.repository !== "string" || !isGithubRepository(value.repository) || typeof value.ref !== "string" || !/^[\w./-]+$/.test(value.ref) || value.ref.includes(".."))
+    throw Error("Invalid manifest source record");
+  return {
+    kind: "github",
+    repository: value.repository,
+    ref: value.ref,
+    commit: value.commit,
+    installer: value.installer
+  };
+}
 function parseManifest(value, target) {
   if (!isRecord(value) || value.version !== 1 || !isRecord(value.files) || Array.isArray(value.files)) {
     throw Error("Invalid ownership manifest");
@@ -2599,29 +2857,53 @@ function parseManifest(value, target) {
   validateOwnedFiles(value.files, target);
   const pending = value.pending ?? null;
   if (pending) validatePending(pending, target);
+  if (value.source === void 0) {
+    return {
+      version: 1,
+      files: value.files,
+      pending
+    };
+  }
   return {
     version: 1,
     files: value.files,
-    pending
+    pending,
+    source: parseManifestSource(value.source)
   };
 }
 function serializeManifest(manifest) {
-  return Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
+  const value = {
+    version: manifest.version,
+    files: manifest.files,
+    pending: manifest.pending,
+    ...manifest.source === void 0 ? {} : { source: manifest.source }
+  };
+  return Buffer.from(JSON.stringify(value, null, 2) + "\n");
 }
 
 // src/lifecycle/manifest-store.ts
 async function readManifest(target) {
   const file = await destination(target.root, MANIFEST, target.allowedPaths);
   if (!await statOrNull(file)) return emptyManifest();
-  return parseManifest(
-    JSON.parse(await readFile3(file, "utf8")),
-    target
-  );
+  const contents = await readFile3(file, "utf8");
+  let manifest;
+  try {
+    manifest = parseManifest(JSON.parse(contents), target);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw Error(
+      `Invalid ownership manifest at ${file}: ${reason}. The installer will not modify this target until the manifest is repaired or restored. See docs/installation.md#recovering-from-a-damaged-manifest`,
+      { cause }
+    );
+  }
+  if (manifest.pending) rememberPendingRoot(manifest.pending, target.root);
+  return manifest;
 }
 async function saveManifest(target, manifest) {
   await atomicWrite(
     await destination(target.root, MANIFEST, target.allowedPaths),
-    serializeManifest(manifest)
+    serializeManifest(manifest),
+    { mode: 384 }
   );
 }
 async function removeEmptyManifest(target) {
@@ -2632,20 +2914,67 @@ async function removeEmptyManifest(target) {
   );
   if (await statOrNull(manifestPath)) await unlink2(manifestPath);
   try {
-    await rmdir(path7.join(target.root, ".agent-toolkit"));
+    await rmdir(path8.join(target.root, ".agent-toolkit"));
   } catch (error) {
     if (!["ENOENT", "ENOTEMPTY"].includes(errorCode(error) ?? "")) throw error;
   }
 }
 
+// src/lifecycle/prune.ts
+import { lstat as lstat3, rmdir as rmdir2 } from "node:fs/promises";
+import path9 from "node:path";
+function pathDepth(value) {
+  return value.split(path9.sep).filter(Boolean).length;
+}
+async function pruneEmptyParents(target, deletedPaths) {
+  const candidates = /* @__PURE__ */ new Set();
+  for (const deletedPath of deletedPaths) {
+    const prefix = [...target.allowedPaths].filter((allowed) => deletedPath.startsWith(allowed)).sort((left, right) => right.length - left.length)[0];
+    if (!prefix) continue;
+    const file = await destination(
+      target.root,
+      deletedPath,
+      target.allowedPaths
+    );
+    const boundary = path9.resolve(
+      target.root,
+      ...prefix.replace(/\/$/, "").split("/")
+    );
+    let directory = path9.dirname(file);
+    while (directory !== boundary && directory.length > boundary.length) {
+      candidates.add(directory);
+      directory = path9.dirname(directory);
+    }
+  }
+  for (const directory of [...candidates].sort(
+    (left, right) => pathDepth(right) - pathDepth(left)
+  )) {
+    let info;
+    try {
+      info = await lstat3(directory);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") continue;
+      throw error;
+    }
+    if (!info.isDirectory() || info.isSymbolicLink()) continue;
+    try {
+      await rmdir2(directory);
+    } catch (error) {
+      if (["ENOTEMPTY", "EEXIST", "ENOENT"].includes(errorCode(error) ?? ""))
+        continue;
+      throw error;
+    }
+  }
+}
+
 // src/lifecycle/apply.ts
 async function createExclusive(file, bytes) {
-  const temp = path8.join(
-    path8.dirname(file),
-    `.${path8.basename(file)}.${randomUUID2()}.tmp`
+  const temp = path10.join(
+    path10.dirname(file),
+    `.${path10.basename(file)}.${randomUUID2()}.tmp`
   );
   try {
-    await writeFile2(temp, bytes, { flag: "wx", mode: 384 });
+    await writeFile2(temp, bytes, { flag: "wx", mode: 420 });
     await link(temp, file);
   } finally {
     if (await statOrNull(temp)) await unlink3(temp);
@@ -2657,7 +2986,7 @@ async function applyAction(manifest, item, file) {
     Reflect.deleteProperty(manifest.files, item.path);
     return;
   }
-  await mkdir2(path8.dirname(file), { recursive: true });
+  await mkdir2(path10.dirname(file), { recursive: true });
   if (item.before === null) {
     await createExclusive(file, item.bytes);
   } else {
@@ -2667,6 +2996,7 @@ async function applyAction(manifest, item, file) {
 }
 async function applyPlan(state, plan) {
   const { target, manifest } = state;
+  const deletedPaths = [];
   for (const item of plan.actions) {
     const file = await destination(target.root, item.path, target.allowedPaths);
     if (await installedHash(target, item.path) !== item.before) {
@@ -2680,9 +3010,11 @@ async function applyPlan(state, plan) {
     };
     await saveManifest(target, manifest);
     await applyAction(manifest, item, file);
+    if (item.action === "delete") deletedPaths.push(item.path);
     manifest.pending = null;
     await saveManifest(target, manifest);
   }
+  await pruneEmptyParents(target, deletedPaths);
 }
 
 // src/lifecycle/inspect.ts
@@ -2692,29 +3024,6 @@ async function observeHashes(target, names) {
     observed.set(name, await installedHash(target, name));
   }
   return observed;
-}
-
-// src/lifecycle/journal.ts
-function classifyPending(pending, found, targetId) {
-  if (found === pending.after) return { adopt: pending.after };
-  if (found === pending.before) return { adopt: void 0 };
-  throw Error(
-    `Interrupted operation conflict on target ${targetId}: ${pending.path}`
-  );
-}
-function reconcileRecovery(recoveries) {
-  for (const { state, adopt } of recoveries) {
-    const { pending } = state.manifest;
-    if (!pending) continue;
-    if (adopt !== void 0) {
-      if (adopt === null) {
-        Reflect.deleteProperty(state.manifest.files, pending.path);
-      } else {
-        state.manifest.files[pending.path] = adopt;
-      }
-    }
-    state.manifest.pending = null;
-  }
 }
 
 // src/lifecycle/plan.ts
@@ -2773,78 +3082,101 @@ function planVerification(manifest, observed) {
 }
 
 // src/lifecycle/preflight.ts
-import path10 from "node:path";
+import path12 from "node:path";
 import { readdir as readdir3, readFile as readFile4 } from "node:fs/promises";
 
-// src/lifecycle/topology.ts
-import path9 from "node:path";
-function assertPlannedTopology(states) {
-  for (let index = 0; index < states.length; index++) {
-    for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
-      const left = states[index].target.root;
-      const right = states[otherIndex].target.root;
-      if (pathContains(left, right) || pathContains(right, left)) {
-        throw Error(`Overlapping target roots: ${left} and ${right}`);
-      }
+// src/lifecycle/native-identity.ts
+function frontmatterFieldValue(line, field) {
+  const quoted = line.match(/^\s*"((?:\\.|[^"\\])*)"\s*:\s*(.*)$/);
+  if (quoted) {
+    if (quoted[1].includes("\\")) {
+      throw Error(`Cannot parse native ${field} frontmatter key`);
     }
+    return quoted[1] === field ? quoted[2] : void 0;
   }
-  const destinations = [];
-  for (const state of states) {
-    destinations.push({
-      target: state.target.id,
-      relative: MANIFEST,
-      full: path9.join(state.target.root, ...MANIFEST.split("/"))
-    });
-    for (const [relative] of state.target.files) {
-      destinations.push({
-        target: state.target.id,
-        relative,
-        full: path9.join(state.target.root, ...relative.split("/"))
-      });
+  const literal = line.match(/^\s*'((?:''|[^'])*)'\s*:\s*(.*)$/);
+  if (literal) {
+    if (literal[1].includes("''")) {
+      throw Error(`Cannot parse native ${field} frontmatter key`);
     }
+    return literal[1] === field ? literal[2] : void 0;
   }
-  for (let index = 0; index < destinations.length; index++) {
-    const left = destinations[index];
-    for (let otherIndex = index + 1; otherIndex < destinations.length; otherIndex++) {
-      const right = destinations[otherIndex];
-      const foldedLeft = left.full.toLowerCase();
-      const foldedRight = right.full.toLowerCase();
-      if (foldedLeft === foldedRight) {
-        throw Error(
-          `Colliding planned destinations: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
-        );
-      }
-      const leftContainsRight = pathContains(foldedLeft, foldedRight);
-      const rightContainsLeft = pathContains(foldedRight, foldedLeft);
-      if (leftContainsRight || rightContainsLeft) {
-        throw Error(
-          `File/directory planned destination collision: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
-        );
-      }
-    }
-  }
+  const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return line.match(new RegExp(`^\\s*${escapedField}\\s*:\\s*(.*)$`))?.[1];
 }
-
-// src/lifecycle/preflight.ts
-async function assertSafeDestination(root, relative, allowedPaths, writable) {
-  await destination(root, relative, allowedPaths);
-  await assertNoCaseCollision(root, relative);
-  await assertExistingPathTopology(root, relative);
-  if (writable) await assertWritable(root, relative);
-}
-async function physicalRoot(target, roots) {
-  if (!path10.isAbsolute(target.root)) {
-    throw Error(`Target root must be absolute: ${target.root}`);
+function frontmatterScalar(frontmatter, lineIndex, field) {
+  const value = frontmatterFieldValue(frontmatter[lineIndex], field);
+  if (value === void 0) return void 0;
+  const trimmed = value.trim();
+  if (!trimmed) {
+    const continuation = [];
+    for (const next of frontmatter.slice(lineIndex + 1)) {
+      if (!next.trim() || next.trimStart().startsWith("#")) continue;
+      if (!/^\s/.test(next)) break;
+      const scalar2 = next.trim().replace(/\s+#.*$/, "");
+      if (!scalar2 || scalar2.startsWith("- ") || scalar2.startsWith("'") || scalar2.startsWith('"') || scalar2.startsWith(">") || scalar2.startsWith("|") || /^[*!&[{]/.test(scalar2) || /^[-?:](?:\s|$)/.test(scalar2)) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      continuation.push(scalar2);
+    }
+    if (!continuation.length) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return continuation.join(" ");
   }
-  const root = await physicalDirectory(target.root);
-  const rootKey = root.toLowerCase();
-  if (roots.has(rootKey)) {
-    throw Error(
-      `Rendered targets resolve to the same or case-colliding root: ${roots.get(rootKey)} and ${root}`
-    );
+  if (trimmed.startsWith('"')) {
+    let closing = -1;
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] !== '"') continue;
+      let slashes = 0;
+      for (let cursor = index - 1; trimmed[cursor] === "\\"; cursor--)
+        slashes++;
+      if (slashes % 2 === 0) {
+        closing = index;
+        break;
+      }
+    }
+    if (closing < 0) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    const remainder = trimmed.slice(closing + 1).trim();
+    if (remainder && !remainder.startsWith("#")) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    try {
+      const parsed = JSON.parse(trimmed.slice(0, closing + 1));
+      return typeof parsed === "string" ? parsed : void 0;
+    } catch {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
   }
-  roots.set(rootKey, root);
-  return root;
+  if (trimmed.startsWith("'")) {
+    let closing = -1;
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] !== "'") continue;
+      if (trimmed[index + 1] === "'") {
+        index++;
+        continue;
+      }
+      closing = index;
+      break;
+    }
+    if (closing < 0) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    const remainder = trimmed.slice(closing + 1).trim();
+    if (remainder && !remainder.startsWith("#")) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return trimmed.slice(1, closing).replaceAll("''", "'");
+  }
+  if (trimmed.startsWith(">") || trimmed.startsWith("|"))
+    throw Error(`Cannot parse native ${field} frontmatter scalar`);
+  const scalar = trimmed.replace(/\s+#.*$/, "");
+  if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
+    throw Error(`Cannot parse native ${field} frontmatter scalar`);
+  }
+  return scalar;
 }
 function frontmatterIdentity(bytes, field) {
   const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
@@ -2853,89 +3185,21 @@ function frontmatterIdentity(bytes, field) {
   if (end < 0) return void 0;
   const frontmatter = text.slice(4, end).split("\n");
   const firstContent = frontmatter.find((line) => line.trim() && !line.trimStart().startsWith("#"))?.trimStart();
-  if (frontmatter.some((line) => /^\s*<<\s*:/.test(line)) || firstContent?.startsWith("{")) {
+  if (frontmatter.some((line) => /^\s*(?:<<\s*:|\?)(?:\s|$)/.test(line)) || firstContent?.startsWith("{")) {
     throw Error(`Cannot parse native ${field} frontmatter structure`);
   }
+  let identity;
+  let declared = false;
   for (let lineIndex = 0; lineIndex < frontmatter.length; lineIndex++) {
-    const line = frontmatter[lineIndex];
-    const match = line.match(
-      new RegExp(
-        `^\\s*${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*(.*)$`
-      )
-    );
-    if (!match) continue;
-    const value = match[1].trim();
-    if (!value) {
-      const continuation = [];
-      for (const next of frontmatter.slice(lineIndex + 1)) {
-        if (!next.trim() || next.trimStart().startsWith("#")) continue;
-        if (!/^\s/.test(next)) break;
-        const scalar2 = next.trim().replace(/\s+#.*$/, "");
-        if (!scalar2 || scalar2.startsWith("- ") || scalar2.startsWith("'") || scalar2.startsWith('"') || scalar2.startsWith(">") || scalar2.startsWith("|") || /^[*!&[{]/.test(scalar2) || /^[-?:](?:\s|$)/.test(scalar2)) {
-          throw Error(`Cannot parse native ${field} frontmatter scalar`);
-        }
-        continuation.push(scalar2);
-      }
-      if (!continuation.length) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      return continuation.join(" ");
+    const parsed = frontmatterScalar(frontmatter, lineIndex, field);
+    if (parsed === void 0) continue;
+    if (declared) {
+      throw Error(`Cannot parse native ${field} frontmatter structure`);
     }
-    if (value.startsWith('"')) {
-      let closing = -1;
-      for (let index = 1; index < value.length; index++) {
-        if (value[index] !== '"') continue;
-        let slashes = 0;
-        for (let cursor = index - 1; value[cursor] === "\\"; cursor--)
-          slashes++;
-        if (slashes % 2 === 0) {
-          closing = index;
-          break;
-        }
-      }
-      if (closing < 0) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      const remainder = value.slice(closing + 1).trim();
-      if (remainder && !remainder.startsWith("#")) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      try {
-        const parsed = JSON.parse(value.slice(0, closing + 1));
-        return typeof parsed === "string" ? parsed : void 0;
-      } catch {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-    }
-    if (value.startsWith("'")) {
-      let closing = -1;
-      for (let index = 1; index < value.length; index++) {
-        if (value[index] !== "'") continue;
-        if (value[index + 1] === "'") {
-          index++;
-          continue;
-        }
-        closing = index;
-        break;
-      }
-      if (closing < 0) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      const remainder = value.slice(closing + 1).trim();
-      if (remainder && !remainder.startsWith("#")) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      return value.slice(1, closing).replaceAll("''", "'");
-    }
-    if (value.startsWith(">") || value.startsWith("|"))
-      throw Error(`Cannot parse native ${field} frontmatter scalar`);
-    const scalar = value.replace(/\s+#.*$/, "");
-    if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
-      throw Error(`Cannot parse native ${field} frontmatter scalar`);
-    }
-    return scalar;
+    declared = true;
+    identity = parsed;
   }
-  return void 0;
+  return identity;
 }
 function decodeTomlBasicString(value, multiline = false) {
   let decoded = "";
@@ -2974,13 +3238,44 @@ function decodeTomlBasicString(value, multiline = false) {
   }
   return decoded;
 }
+function tomlStringDelimiter(text) {
+  return text.startsWith('"""') || text.startsWith("'''") ? text.slice(0, 3) : text[0] === '"' || text[0] === "'" ? text[0] : void 0;
+}
+function findBasicStringEnd(text, start, delimiter) {
+  const quote = delimiter[0];
+  const multiline = delimiter.length === 3;
+  for (let index = start; index < text.length; index++) {
+    const character = text[index];
+    if (quote === '"' && character === "\\") {
+      const escaped = text[index + 1];
+      if (!multiline && (escaped === "\n" || escaped === "\r")) {
+        throw Error("Cannot parse TOML identity scalar");
+      }
+      index++;
+      continue;
+    }
+    if (!multiline && (character === "\n" || character === "\r")) {
+      throw Error("Cannot parse TOML identity scalar");
+    }
+    if (character !== quote) continue;
+    if (!multiline) return index;
+    let run = 1;
+    while (text[index + run] === quote) run++;
+    if (run >= 6) throw Error("Cannot parse TOML identity scalar");
+    if (run >= 3) return index + run - 3;
+    index += run - 1;
+  }
+  return void 0;
+}
 function tomlStringIdentity(value) {
   const text = value.trimStart();
-  const delimiter = text.startsWith('"""') || text.startsWith("'''") ? text.slice(0, 3) : text[0] === '"' || text[0] === "'" ? text[0] : void 0;
+  const delimiter = tomlStringDelimiter(text);
   if (!delimiter) throw Error("Cannot parse TOML identity scalar");
   const start = delimiter.length;
-  const closing = text.indexOf(delimiter, start);
-  if (closing < 0) throw Error("Cannot parse TOML identity scalar");
+  const closing = findBasicStringEnd(text, start, delimiter);
+  if (closing === void 0) {
+    throw Error("Cannot parse TOML identity scalar");
+  }
   const remainder = text.slice(closing + delimiter.length).trim();
   if (remainder && !remainder.startsWith("#")) {
     throw Error("Cannot parse TOML identity scalar");
@@ -3032,21 +3327,102 @@ function tomlIdentity(bytes, field) {
     if (!expression.trimStart().startsWith('"""') && !expression.trimStart().startsWith("'''")) {
       return tomlStringIdentity(expression);
     }
-    for (let continuation = index + 1; continuation < lines.length; continuation++) {
-      expression += `
-${lines[continuation]}`;
-      const delimiter = expression.trimStart().slice(0, 3);
-      if (expression.trimStart().indexOf(delimiter, delimiter.length) >= delimiter.length) {
+    for (let continuation = index + 1; ; continuation++) {
+      const trimmed = expression.trimStart();
+      const delimiter = tomlStringDelimiter(trimmed);
+      if (delimiter && findBasicStringEnd(trimmed, delimiter.length, delimiter) !== void 0) {
         break;
       }
+      if (continuation >= lines.length) break;
+      expression += `
+${lines[continuation]}`;
     }
     return tomlStringIdentity(expression);
   }
   return void 0;
 }
+
+// src/lifecycle/topology.ts
+import path11 from "node:path";
+function assertPlannedTopology(states) {
+  for (let index = 0; index < states.length; index++) {
+    for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
+      const left = states[index].target.root;
+      const right = states[otherIndex].target.root;
+      if (pathContains(left, right) || pathContains(right, left)) {
+        throw Error(`Overlapping target roots: ${left} and ${right}`);
+      }
+    }
+  }
+  const destinations = [];
+  for (const state of states) {
+    destinations.push({
+      target: state.target.id,
+      relative: MANIFEST,
+      full: path11.join(state.target.root, ...MANIFEST.split("/"))
+    });
+    for (const [relative] of state.target.files) {
+      destinations.push({
+        target: state.target.id,
+        relative,
+        full: path11.join(state.target.root, ...relative.split("/"))
+      });
+    }
+  }
+  for (let index = 0; index < destinations.length; index++) {
+    const left = destinations[index];
+    for (let otherIndex = index + 1; otherIndex < destinations.length; otherIndex++) {
+      const right = destinations[otherIndex];
+      const foldedLeft = left.full.toLowerCase();
+      const foldedRight = right.full.toLowerCase();
+      if (foldedLeft === foldedRight) {
+        throw Error(
+          `Colliding planned destinations: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
+        );
+      }
+      const leftContainsRight = pathContains(foldedLeft, foldedRight);
+      const rightContainsLeft = pathContains(foldedRight, foldedLeft);
+      if (leftContainsRight || rightContainsLeft) {
+        throw Error(
+          `File/directory planned destination collision: [${left.target}] ${left.relative} and [${right.target}] ${right.relative}`
+        );
+      }
+    }
+  }
+}
+
+// src/lifecycle/preflight.ts
+async function assertSafeDestination(root, relative, allowedPaths, writable) {
+  await destination(root, relative, allowedPaths);
+  await assertNoCaseCollision(root, relative);
+  await assertExistingPathTopology(root, relative);
+  if (writable) await assertWritable(root, relative);
+}
+async function physicalRoot(target, roots) {
+  if (!path12.isAbsolute(target.root)) {
+    throw Error(`Target root must be absolute: ${target.root}`);
+  }
+  const root = await physicalDirectory(target.root);
+  const rootKey = root.toLowerCase();
+  if (roots.has(rootKey)) {
+    throw Error(
+      `Rendered targets resolve to the same or case-colliding root: ${roots.get(rootKey)} and ${root}`
+    );
+  }
+  roots.set(rootKey, root);
+  return root;
+}
+function identityMessagePath(value) {
+  let safe = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    safe += code > 31 && (code < 127 || code > 159) ? character : `\\u${code.toString(16).padStart(4, "0")}`;
+  }
+  return safe;
+}
 async function assertNoIdentityCollision(target, manifest) {
   for (const claim of target.identityClaims ?? []) {
-    const directory = path10.join(
+    const directory = path12.join(
       target.root,
       ...claim.directory.split("/").filter(Boolean)
     );
@@ -3067,7 +3443,7 @@ async function assertNoIdentityCollision(target, manifest) {
         if (child.isSymbolicLink() || !child.isDirectory() && !child.isFile()) {
           continue;
         }
-        const full = path10.join(current, child.name);
+        const full = path12.join(current, child.name);
         const relative = `${relativePrefix}${child.name}`;
         if (child.isDirectory()) await visit(full, `${relative}/`);
         else if (claim.extensions.some(
@@ -3086,10 +3462,19 @@ async function assertNoIdentityCollision(target, manifest) {
         continue;
       }
       const bytes = await readFile4(entry.full);
-      const identity = claim.format === "toml" ? tomlIdentity(bytes, claim.field) : frontmatterIdentity(bytes, claim.field);
+      let identity;
+      try {
+        identity = claim.format === "toml" ? tomlIdentity(bytes, claim.field) : frontmatterIdentity(bytes, claim.field);
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        throw Error(
+          `Cannot read native ${claim.field} from ${identityMessagePath(entry.relative)} in ${identityMessagePath(target.root)}: ${detail}. Fix the file's frontmatter/TOML or move it out of ${identityMessagePath(claim.directory)}, then rerun.`,
+          { cause }
+        );
+      }
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
-          `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`
+          `Native ${claim.field} collision: ${identityMessagePath(entry.relative)} declares ${JSON.stringify(identity)}`
         );
       }
     }
@@ -3173,7 +3558,8 @@ async function inspectTargets(states, report) {
       root: target.root,
       pending: manifest.pending,
       files,
-      ok
+      ok,
+      source: manifest.source ?? null
     });
   }
   report.ok = report.targets.every((target) => target.ok);
@@ -3258,14 +3644,25 @@ async function executeLifecycle(command, rendered, options = {}) {
   if (report.conflicts.length || options.dryRun) return report;
   await persistRecovery(recoveries);
   await applyTargets(command, states, report);
+  if (command === "install" && options.provenance !== void 0) {
+    for (const state of states) {
+      if (isDeepStrictEqual(state.manifest.source, options.provenance))
+        continue;
+      state.manifest.source = options.provenance;
+      await saveManifest(state.target, state.manifest);
+    }
+  }
   return report;
 }
 
 // src/cli/args.ts
-import path11 from "node:path";
-var help = `Usage:
+import path13 from "node:path";
+var help = `agent-toolkit installer ${INSTALLER_VERSION}
+
+Usage:
+  node install.mjs --version
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
-  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_FULL_SHA] [--dry-run] [--accept-degraded]
   node install.mjs status|verify|uninstall --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
 
 A complete local checkout is used when present; otherwise files are fetched from
@@ -3280,6 +3677,10 @@ function parseArgs(argv) {
   const [command, ...args] = argv;
   if (command === "help" || command === "--help" || !command) {
     return { command: "help" };
+  }
+  if (command === "--version") {
+    if (args.length) throw Error(`Unknown argument: ${args[0]}`);
+    return { command: "version" };
   }
   if (!COMMANDS2.includes(command)) {
     throw Error(help);
@@ -3325,7 +3726,7 @@ function parseArgs(argv) {
   if (options.scope === "project" && !options.repo) {
     throw Error("--repo is required for project scope");
   }
-  if (options.repo && !path11.isAbsolute(options.repo)) {
+  if (options.repo && !path13.isAbsolute(options.repo)) {
     throw Error("--repo must be an absolute path");
   }
   if (options.scope === "user" && options.repo) {
@@ -3340,12 +3741,8 @@ function parseArgs(argv) {
   if (options.command !== "install" && (options.github || options.ref)) {
     throw Error("--github and --ref only apply to install");
   }
-  if (options.github) {
-    const [owner, repository] = options.github.split("/");
-    if (!/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repository) || repository === "." || repository === "..") {
-      throw Error("--github must be OWNER/REPO");
-    }
-  }
+  if (options.github && !isGithubRepository(options.github))
+    throw Error("--github must be OWNER/REPO");
   if (options.ref && (!/^[\w./-]+$/.test(options.ref) || options.ref.includes(".."))) {
     throw Error("Invalid Git ref");
   }
@@ -3353,18 +3750,45 @@ function parseArgs(argv) {
 }
 
 // src/cli/report.ts
+function sourceLine(source) {
+  if (source.kind === "local")
+    return `Source: local checkout, installer ${source.installer}`;
+  return `Source: ${source.repository ?? "unknown"}@${source.ref ?? "unknown"} (commit ${source.commit ?? "unknown"}), installer ${source.installer}`;
+}
+function verifyReasons(target) {
+  const reasons = [];
+  const files = target.files ?? [];
+  if (!files.length) reasons.push("no installation recorded");
+  if (target.pending)
+    reasons.push(`pending operation on ${target.pending.path}`);
+  const missing = files.filter((file) => file.status === "MISSING").length;
+  const modified = files.filter((file) => file.status === "MODIFIED").length;
+  if (missing) reasons.push(`${missing} missing`);
+  if (modified) reasons.push(`${modified} modified`);
+  return reasons.join(", ");
+}
 function presentReport(options, report) {
   const out = [];
   const err = [];
   const multipleTargets = report.targets.length > 1;
   const inspecting = options.command === "status" || options.command === "verify";
   for (const target of report.targets) {
-    out.push(
-      `Target${multipleTargets && target.id ? ` [${target.id}]` : ""}: ` + target.root
-    );
+    const label = multipleTargets && target.id ? ` [${target.id}]` : "";
+    out.push(`Target${label}: ${target.root}`);
+    const files = target.files ?? [];
+    if (inspecting && !files.length && !target.pending)
+      out.push("No toolkit installation recorded");
+    if (target.source) out.push(sourceLine(target.source));
+    else if (inspecting && files.length)
+      out.push(
+        "Source: not recorded (installed by an earlier installer version)"
+      );
     if (target.pending) out.push(`PENDING ${target.pending.path}`);
-    for (const file of target.files ?? []) {
+    for (const file of files) {
       out.push(`${file.status.padEnd(8)} ${file.path}`);
+    }
+    if (options.command === "verify" && !target.ok) {
+      err.push(`Verify failed${label}: ${verifyReasons(target)}`);
     }
   }
   if (!inspecting) {
@@ -3447,6 +3871,7 @@ async function resolveTargetRoots(adapter, options, environment) {
 async function runCli(argv, environment) {
   const {
     sourceRoot,
+    installerPath,
     env = process.env,
     homeDirectory = homedir(),
     fetchImpl,
@@ -3458,29 +3883,38 @@ async function runCli(argv, environment) {
     log(help);
     return 0;
   }
+  if (options.command === "version") {
+    log(INSTALLER_VERSION);
+    return 0;
+  }
   const adapter = resolveAdapter(options.harness);
   const targetLocations = await resolveTargetRoots(adapter, options, {
     env,
     homeDirectory
   });
   let rendered = emptyRenderResult(adapter.id, targetLocations);
+  let provenance;
   if (options.command === "install") {
-    const { source, description } = await acquireSource(options, {
+    const acquired = await acquireSource(options, {
       sourceRoot,
-      fetchImpl
+      installerPath,
+      fetchImpl,
+      log
     });
-    rendered = renderSource(source, {
+    rendered = renderSource(acquired.source, {
       harness: adapter.id,
       targetLocations
     });
+    provenance = acquired.provenance;
     for (const diagnostic of rendered.diagnostics ?? []) {
       error(`DIAGNOSTIC ${diagnostic}`);
     }
-    log(`Source: ${description}`);
+    log(`Source: ${acquired.description}`);
   }
   const report = await executeLifecycle(options.command, rendered, {
     dryRun: options.dryRun,
-    acceptDegraded: options.acceptDegraded
+    acceptDegraded: options.acceptDegraded,
+    provenance
   });
   const { out, err, exitCode } = presentReport(options, report);
   for (const line of out) log(line);
@@ -3493,7 +3927,7 @@ var SOURCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 async function isInvokedDirectly() {
   if (!process.argv[1]) return false;
   try {
-    return await realpath2(process.argv[1]) === await realpath2(fileURLToPath(import.meta.url));
+    return await realpath3(process.argv[1]) === await realpath3(fileURLToPath(import.meta.url));
   } catch {
     return false;
   }
@@ -3501,7 +3935,8 @@ async function isInvokedDirectly() {
 if (await isInvokedDirectly()) {
   try {
     process.exitCode = await runCli(process.argv.slice(2), {
-      sourceRoot: SOURCE_ROOT
+      sourceRoot: SOURCE_ROOT,
+      installerPath: fileURLToPath(import.meta.url)
     });
   } catch (cause) {
     console.error(

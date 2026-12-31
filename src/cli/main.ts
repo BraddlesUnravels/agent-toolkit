@@ -4,6 +4,8 @@ import { emptyRenderResult, resolveAdapter } from "../adapters/index";
 import { acquireSource } from "../app/acquire";
 import { renderSource } from "../app/prepare";
 import { executeLifecycle } from "../lifecycle/execute";
+import type { ManifestSource } from "../contracts/types";
+import { INSTALLER_VERSION } from "../version";
 import { help, parseArgs } from "./args";
 import { presentReport } from "./report";
 import { resolveTargetRoots } from "./target-root";
@@ -15,6 +17,7 @@ import { resolveTargetRoots } from "./target-root";
  */
 export interface CliEnvironment {
   sourceRoot: string;
+  installerPath?: string;
   env?: Record<string, string | undefined>;
   homeDirectory?: string;
   fetchImpl?: typeof fetch;
@@ -28,6 +31,7 @@ export async function runCli(
 ): Promise<number> {
   const {
     sourceRoot,
+    installerPath,
     env = process.env,
     homeDirectory = homedir(),
     fetchImpl,
@@ -40,6 +44,10 @@ export async function runCli(
     log(help);
     return 0;
   }
+  if (options.command === "version") {
+    log(INSTALLER_VERSION);
+    return 0;
+  }
 
   const adapter = resolveAdapter(options.harness);
   const targetLocations = await resolveTargetRoots(adapter, options, {
@@ -47,26 +55,31 @@ export async function runCli(
     homeDirectory,
   });
   let rendered = emptyRenderResult(adapter.id, targetLocations);
+  let provenance: ManifestSource | undefined;
 
   if (options.command === "install") {
-    const { source, description } = await acquireSource(options, {
+    const acquired = await acquireSource(options, {
       sourceRoot,
+      installerPath,
       fetchImpl,
+      log,
     });
 
-    rendered = renderSource(source, {
+    rendered = renderSource(acquired.source, {
       harness: adapter.id,
       targetLocations,
     });
+    provenance = acquired.provenance;
     for (const diagnostic of rendered.diagnostics ?? []) {
       error(`DIAGNOSTIC ${diagnostic}`);
     }
-    log(`Source: ${description}`);
+    log(`Source: ${acquired.description}`);
   }
 
   const report = await executeLifecycle(options.command, rendered, {
     dryRun: options.dryRun,
     acceptDegraded: options.acceptDegraded,
+    provenance,
   });
   const { out, err, exitCode } = presentReport(options, report);
 

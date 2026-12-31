@@ -34,6 +34,27 @@ export function paxFields(data: Buffer): Record<string, string> {
   return fields;
 }
 
+export function readArchiveCommit(tar: Buffer): string | null {
+  if (tar.length < 512) return null;
+
+  const header = tar.subarray(0, 512);
+  if (String.fromCharCode(header[156]) !== "g") return null;
+
+  const rawSize = tarText(header, 124, 12).trim();
+  if (!/^[0-7]+$/.test(rawSize)) return null;
+
+  const size = Number.parseInt(rawSize, 8);
+  const end = 512 + size;
+  if (!Number.isSafeInteger(size) || end > tar.length) return null;
+
+  try {
+    const commit = paxFields(tar.subarray(512, end)).comment;
+    return /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}
+
 function assertHeaderChecksum(header: Buffer) {
   const stored = tarText(header, 148, 8).trim();
 
@@ -92,7 +113,9 @@ export function extractToolkitArchive(tar: Buffer): Map<string, Buffer> {
 
     const originalName = `${prefix ? `${prefix}/` : ""}${tarText(header, 0, 100)}`;
 
-    if (type === "x") {
+    if (type === "g") {
+      // GitHub's global PAX header carries archive metadata, not a file.
+    } else if (type === "x") {
       extended = paxFields(data);
     } else if (type === "L") {
       longName = data.toString("utf8").replace(/\0.*$/s, "").trimEnd();

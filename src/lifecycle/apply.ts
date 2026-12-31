@@ -11,6 +11,7 @@ import type {
 import { statOrNull } from "../shared/fs";
 import { atomicWrite, destination, installedHash } from "./fs";
 import { saveManifest } from "./manifest-store";
+import { pruneEmptyParents } from "./prune";
 
 async function createExclusive(file: string, bytes: Uint8Array) {
   const temp = path.join(
@@ -19,7 +20,7 @@ async function createExclusive(file: string, bytes: Uint8Array) {
   );
 
   try {
-    await writeFile(temp, bytes, { flag: "wx", mode: 0o600 });
+    await writeFile(temp, bytes, { flag: "wx", mode: 0o644 });
 
     // Never replace an existing unmanaged destination.
     await link(temp, file);
@@ -56,6 +57,7 @@ async function applyAction(
  */
 export async function applyPlan(state: TargetState, plan: TargetPlan) {
   const { target, manifest } = state;
+  const deletedPaths: string[] = [];
 
   for (const item of plan.actions) {
     const file = await destination(target.root, item.path, target.allowedPaths);
@@ -73,8 +75,11 @@ export async function applyPlan(state: TargetState, plan: TargetPlan) {
     await saveManifest(target, manifest);
 
     await applyAction(manifest, item, file);
+    if (item.action === "delete") deletedPaths.push(item.path);
 
     manifest.pending = null;
     await saveManifest(target, manifest);
   }
+
+  await pruneEmptyParents(target, deletedPaths);
 }

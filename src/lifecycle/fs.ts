@@ -101,7 +101,11 @@ export async function installedHash(
   return sha256(await readFile(file));
 }
 
-export async function atomicWrite(file: string, bytes: Uint8Array) {
+export async function atomicWrite(
+  file: string,
+  bytes: Uint8Array,
+  { mode = 0o644 }: { mode?: number } = {},
+) {
   await mkdir(path.dirname(file), { recursive: true });
 
   const temp = path.join(
@@ -112,7 +116,7 @@ export async function atomicWrite(file: string, bytes: Uint8Array) {
   try {
     await writeFile(temp, bytes, {
       flag: "wx",
-      mode: 0o600,
+      mode,
     });
 
     await rename(temp, file);

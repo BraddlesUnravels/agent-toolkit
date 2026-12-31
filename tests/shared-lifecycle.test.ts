@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import {
   chmod,
+  lstat,
   mkdir,
   readFile,
+  readdir,
   realpath,
+  rmdir,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -565,6 +569,325 @@ test("render validation rejects path escapes, collisions and duplicate roots", a
         ]),
       ),
       /same or case-colliding root/,
+    );
+  });
+});
+
+test(
+  "WS2 fresh installs use readable content and a private manifest",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    await withTemporaryRoot("agent-toolkit-modes-", async (root) => {
+      const originalUmask = process.umask(0o022);
+
+      try {
+        const targetRoot = path.join(root, "target");
+        const initial = rendered([
+          target("modes", targetRoot, { "managed/value.txt": "v1" }),
+        ]);
+        await executeLifecycle("install", initial);
+
+        assert.equal(
+          (await lstat(path.join(targetRoot, "managed/value.txt"))).mode &
+            0o777,
+          0o644,
+        );
+        assert.equal(
+          (await lstat(path.join(targetRoot, ".agent-toolkit/manifest.json")))
+            .mode & 0o777,
+          0o600,
+        );
+      } finally {
+        process.umask(originalUmask);
+      }
+    });
+  },
+);
+
+test(
+  "WS2 updates use readable content modes",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    await withTemporaryRoot("agent-toolkit-modes-", async (root) => {
+      const originalUmask = process.umask(0o022);
+
+      try {
+        const targetRoot = path.join(root, "target");
+        await executeLifecycle(
+          "install",
+          rendered([
+            target("modes", targetRoot, { "managed/value.txt": "v1" }),
+          ]),
+        );
+        const updated = rendered([
+          target("modes", targetRoot, { "managed/value.txt": "v2" }),
+        ]);
+        await executeLifecycle("install", updated);
+        assert.equal(
+          (await lstat(path.join(targetRoot, "managed/value.txt"))).mode &
+            0o777,
+          0o644,
+        );
+      } finally {
+        process.umask(originalUmask);
+      }
+    });
+  },
+);
+
+test(
+  "WS2 restrictive umask still limits fresh content",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    await withTemporaryRoot("agent-toolkit-modes-", async (root) => {
+      const originalUmask = process.umask(0o077);
+
+      try {
+        const targetRoot = path.join(root, "target");
+        await executeLifecycle(
+          "install",
+          rendered([
+            target("modes", targetRoot, { "managed/value.txt": "v1" }),
+          ]),
+        );
+        assert.equal(
+          (await lstat(path.join(targetRoot, "managed/value.txt"))).mode &
+            0o777,
+          0o600,
+        );
+      } finally {
+        process.umask(originalUmask);
+      }
+    });
+  },
+);
+
+test(
+  "WS2 updated content remains readable after restrictive old install",
+  {
+    skip: process.platform === "win32",
+  },
+  async () => {
+    await withTemporaryRoot("agent-toolkit-modes-", async (root) => {
+      const originalUmask = process.umask(0o077);
+
+      try {
+        const targetRoot = path.join(root, "target");
+        await executeLifecycle(
+          "install",
+          rendered([
+            target("modes", targetRoot, { "managed/value.txt": "v1" }),
+          ]),
+        );
+        process.umask(0o022);
+        await executeLifecycle(
+          "install",
+          rendered([
+            target("modes", targetRoot, { "managed/value.txt": "v2" }),
+          ]),
+        );
+        assert.equal(
+          (await lstat(path.join(targetRoot, "managed/value.txt"))).mode &
+            0o777,
+          0o644,
+        );
+      } finally {
+        process.umask(originalUmask);
+      }
+    });
+  },
+);
+
+test("WS2 uninstall prunes only empty directories below allowlist prefixes", async () => {
+  await withTemporaryRoot("agent-toolkit-prune-", async (root) => {
+    const targetRoot = path.join(root, "target");
+    const result = rendered([
+      target("prune", targetRoot, {
+        "managed/skill/one/SKILL.md": "one",
+        "managed/instructions/core/standard.md": "standard",
+      }),
+    ]);
+    await executeLifecycle("install", result);
+    await executeLifecycle("uninstall", result);
+
+    assert.deepEqual(await readdir(path.join(targetRoot, "managed")), []);
+    assert.equal(await exists(path.join(targetRoot, "managed")), true);
+    assert.equal(await exists(targetRoot), true);
+
+    const nestedRoot = path.join(root, "nested");
+    const nested = rendered([
+      target(
+        "nested",
+        nestedRoot,
+        { "managed/special/item/value.txt": "value" },
+        { allowedPaths: ["managed/", "managed/special/"] },
+      ),
+    ]);
+    await executeLifecycle("install", nested);
+    await executeLifecycle("uninstall", nested);
+    assert.equal(
+      await exists(path.join(nestedRoot, "managed/special/item")),
+      false,
+    );
+    assert.equal(await exists(path.join(nestedRoot, "managed/special")), true);
+  });
+});
+
+test("WS2 pruning preserves user files and removes stale empty directories", async () => {
+  await withTemporaryRoot("agent-toolkit-prune-", async (root) => {
+    const preservedRoot = path.join(root, "preserved");
+    const preserved = rendered([
+      target("preserved", preservedRoot, {
+        "managed/skill/one/SKILL.md": "one",
+      }),
+    ]);
+    await executeLifecycle("install", preserved);
+    const notes = path.join(preservedRoot, "managed/skill/one/notes.md");
+    await writeFile(notes, "user owned\n");
+    await executeLifecycle("uninstall", preserved);
+    assert.equal(await readFile(notes, "utf8"), "user owned\n");
+
+    const staleRoot = path.join(root, "stale");
+    await executeLifecycle(
+      "install",
+      rendered([
+        target("stale", staleRoot, {
+          "managed/skills/one/SKILL.md": "one",
+          "managed/skills/two/SKILL.md": "two",
+        }),
+      ]),
+    );
+    await executeLifecycle(
+      "install",
+      rendered([
+        target("stale", staleRoot, {
+          "managed/skills/one/SKILL.md": "one",
+        }),
+      ]),
+    );
+    assert.equal(
+      await exists(path.join(staleRoot, "managed/skills/two")),
+      false,
+    );
+  });
+});
+
+test("WS2 pruning never follows a replaced symlinked directory", async () => {
+  await withTemporaryRoot("agent-toolkit-prune-", async (root) => {
+    const targetRoot = path.join(root, "target");
+    const external = path.join(root, "external");
+    const installed = rendered([
+      target("symlink", targetRoot, {
+        "managed/skill/SKILL.md": "managed",
+      }),
+    ]);
+    await executeLifecycle("install", installed);
+    await mkdir(external);
+    await writeFile(path.join(external, "user.txt"), "keep\n");
+    await unlink(path.join(targetRoot, "managed/skill/SKILL.md"));
+    await rmdir(path.join(targetRoot, "managed/skill"));
+    await symlink(external, path.join(targetRoot, "managed/skill"));
+
+    await assert.rejects(
+      executeLifecycle("uninstall", installed),
+      /Symlink inside destination/,
+    );
+    assert.equal(
+      await readFile(path.join(external, "user.txt"), "utf8"),
+      "keep\n",
+    );
+  });
+});
+
+test("WS2 damaged manifest errors provide path and recovery context", async () => {
+  await withTemporaryRoot("agent-toolkit-errors-", async (root) => {
+    const targetRoot = path.join(root, "target");
+    const result = rendered([
+      target("errors", targetRoot, { "managed/value.txt": "v1" }),
+    ]);
+    await executeLifecycle("install", result);
+    const manifestPath = path.join(targetRoot, ".agent-toolkit/manifest.json");
+    await writeFile(manifestPath, "{x");
+    await assert.rejects(
+      executeLifecycle("status", result),
+      (error: unknown) => {
+        assert.match(String(error), /Invalid ownership manifest/);
+        assert.ok(String(error).includes(manifestPath));
+        assert.match(
+          String(error),
+          /installation\.md#recovering-from-a-damaged-manifest/,
+        );
+        return true;
+      },
+    );
+  });
+});
+
+test("WS2 schema-invalid manifest errors provide path and recovery context", async () => {
+  await withTemporaryRoot("agent-toolkit-errors-", async (root) => {
+    const targetRoot = path.join(root, "target");
+    const result = rendered([
+      target("errors", targetRoot, { "managed/value.txt": "v1" }),
+    ]);
+    await executeLifecycle("install", result);
+    const manifestPath = path.join(targetRoot, ".agent-toolkit/manifest.json");
+    const manifest = {
+      version: 1,
+      files: { "managed/value.txt": "bad-hash" },
+      pending: null,
+    };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await assert.rejects(
+      executeLifecycle("status", result),
+      (error: unknown) => {
+        assert.match(String(error), /Invalid ownership manifest/);
+        assert.ok(String(error).includes(manifestPath));
+        assert.match(
+          String(error),
+          /installation\.md#recovering-from-a-damaged-manifest/,
+        );
+        return true;
+      },
+    );
+  });
+});
+
+test("WS2 interrupted-operation errors provide root, action and recovery context", async () => {
+  await withTemporaryRoot("agent-toolkit-errors-", async (root) => {
+    const targetRoot = path.join(root, "target");
+    const result = rendered([
+      target("errors", targetRoot, { "managed/value.txt": "v1" }),
+    ]);
+    await executeLifecycle("install", result);
+    const manifestPath = path.join(targetRoot, ".agent-toolkit/manifest.json");
+    const pendingManifest = await readManifest(targetRoot);
+    pendingManifest.pending = {
+      action: "write",
+      path: "managed/value.txt",
+      before: digest(Buffer.from("v1")),
+      after: digest(Buffer.from("v1")),
+    };
+    await writeFile(path.join(targetRoot, "managed/value.txt"), "unexpected");
+    await writeFile(manifestPath, JSON.stringify(pendingManifest));
+
+    await assert.rejects(
+      executeLifecycle("install", result),
+      (error: unknown) => {
+        assert.match(String(error), /Interrupted operation conflict/);
+        assert.ok(String(error).includes(targetRoot));
+        assert.match(String(error), /write managed\/value\.txt/);
+        assert.match(
+          String(error),
+          /installation\.md#recovering-from-an-interrupted-operation/,
+        );
+        return true;
+      },
     );
   });
 });

@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -32,7 +39,17 @@ export async function withTemporaryRoot(
 export async function readManifest(root: string) {
   return JSON.parse(
     await readFile(path.join(root, ".agent-toolkit/manifest.json"), "utf8"),
-  ) as { files: Record<string, string>; pending: unknown };
+  ) as { files: Record<string, string>; pending: unknown; source?: unknown };
+}
+
+export async function writeToolkitCheckoutMarker(root: string) {
+  await mkdir(path.join(root, "src"), { recursive: true });
+  await mkdir(path.join(root, "scripts"), { recursive: true });
+  await writeFile(
+    path.join(root, "package.json"),
+    JSON.stringify({ name: "agent-toolkit" }),
+  );
+  await writeFile(path.join(root, "src/main.ts"), "export {};\n");
 }
 
 export function tarEntry(name: string, bytes: Buffer, type = "0"): Buffer {

@@ -34,6 +34,7 @@ if (await isInvokedDirectly()) {
   try {
     process.exitCode = await runCli(process.argv.slice(2), {
       sourceRoot: SOURCE_ROOT,
+      installerPath: fileURLToPath(import.meta.url),
     });
   } catch (cause) {
     console.error(

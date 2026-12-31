@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, symlink } from "node:fs/promises";
+import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -12,9 +12,10 @@ import {
 import { compileToolkitDirectory } from "../src/app/prepare";
 import { validateRenderResult } from "../src/contracts/render-result";
 import type { ToolkitIR } from "../src/contracts/types";
+import { executeLifecycle } from "../src/lifecycle/execute";
 import { assertCompatibilityPolicy } from "../src/policy/compatibility";
 import { resolveTargetRoot } from "../src/cli/target-root";
-import { digest, withTemporaryRoot } from "./helpers";
+import { digest, exists, withTemporaryRoot } from "./helpers";
 import { claudeCodeAdapter } from "../src/adapters/claude-code/index";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -214,7 +215,11 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
     }),
     {
       root: "/config/claude",
-      conflictingRoots: [path.join(home, ".copilot")],
+      conflictingRoots: [
+        path.join(home, ".copilot"),
+        path.join(home, ".codex"),
+        path.join(home, ".agents"),
+      ],
     },
   );
   assert.deepEqual(
@@ -228,7 +233,7 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
     }),
     {
       root: "/config/claude",
-      conflictingRoots: [],
+      conflictingRoots: [path.join(home, ".codex"), path.join(home, ".agents")],
     },
   );
   assert.throws(
@@ -264,4 +269,88 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
       /resolve to the same directory/,
     );
   });
+});
+
+test("Claude Code blocks collisions declared by quoted frontmatter keys", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-quoted-", async (root) => {
+    await mkdir(path.join(root, "agents"), { recursive: true });
+    await writeFile(
+      path.join(root, "agents/mine.md"),
+      '---\n"name": "coordinator"\n---\nforeign\n',
+    );
+
+    const rendered = renderClaudeCode(await liveIr(), { root });
+    await assert.rejects(
+      executeLifecycle("install", rendered),
+      /Native name collision: agents\/mine\.md declares "coordinator"/,
+    );
+    assert.equal(await exists(path.join(root, ".agent-toolkit")), false);
+  });
+});
+
+test("Claude Code identity errors identify the foreign file and target", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-malformed-", async (root) => {
+    await mkdir(path.join(root, "agents"), { recursive: true });
+    await writeFile(path.join(root, "agents/bad.md"), "---\nname: >\n---\n");
+
+    const targetRoot = await realpath(root);
+    const rendered = renderClaudeCode(await liveIr(), { root });
+    await assert.rejects(
+      executeLifecycle("install", rendered),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("agents/bad.md") &&
+        error.message.includes(targetRoot) &&
+        error.message.includes("Fix the file's frontmatter/TOML") &&
+        error.cause instanceof Error,
+    );
+  });
+});
+
+test("Claude Code escapes controls in native identity message paths", async () => {
+  for (const content of [
+    '---\n"name": "coordinator"\n---\nforeign\n',
+    "---\nname: >\n---\n",
+  ]) {
+    await withTemporaryRoot("agent-toolkit-claude-control-", async (root) => {
+      await mkdir(path.join(root, "agents"), { recursive: true });
+      const filename = `evil\u001b[2J.md`;
+      await writeFile(path.join(root, "agents", filename), content);
+
+      const rendered = renderClaudeCode(await liveIr(), { root });
+      const targetRoot = await realpath(root);
+      await assert.rejects(
+        executeLifecycle("install", rendered),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          for (const character of error.message) {
+            const code = character.codePointAt(0) ?? 0;
+            assert.ok(code > 0x1f && (code < 0x7f || code > 0x9f));
+          }
+          assert.match(error.message, /agents\/evil\\u001b\[2J\.md/);
+          if (content.includes('"name"')) {
+            assert.match(
+              error.message,
+              /Native name collision: .* declares "coordinator"$/,
+            );
+          } else {
+            assert.ok(
+              error.message.startsWith("Cannot read native name from "),
+            );
+            assert.ok(
+              error.message.includes(
+                ` in ${targetRoot}: Cannot parse native name frontmatter scalar.`,
+              ),
+            );
+            assert.ok(
+              error.message.includes("Fix the file's frontmatter/TOML"),
+            );
+            assert.ok(error.cause instanceof Error);
+          }
+          return true;
+        },
+      );
+      assert.equal(await exists(path.join(root, ".agent-toolkit")), false);
+    });
+  }
 });
