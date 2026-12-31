@@ -4,6 +4,115 @@
  * general YAML or TOML parsing.
  */
 
+function frontmatterFieldValue(line: string, field: string) {
+  const quoted = line.match(/^\s*"((?:\\.|[^"\\])*)"\s*:\s*(.*)$/);
+  if (quoted) {
+    if (quoted[1].includes("\\")) {
+      throw Error(`Cannot parse native ${field} frontmatter key`);
+    }
+    return quoted[1] === field ? quoted[2] : undefined;
+  }
+
+  const literal = line.match(/^\s*'((?:''|[^'])*)'\s*:\s*(.*)$/);
+  if (literal) {
+    if (literal[1].includes("''")) {
+      throw Error(`Cannot parse native ${field} frontmatter key`);
+    }
+    return literal[1] === field ? literal[2] : undefined;
+  }
+
+  const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return line.match(new RegExp(`^\\s*${escapedField}\\s*:\\s*(.*)$`))?.[1];
+}
+
+function frontmatterScalar(
+  frontmatter: string[],
+  lineIndex: number,
+  field: string,
+) {
+  const value = frontmatterFieldValue(frontmatter[lineIndex], field);
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) {
+    const continuation: string[] = [];
+    for (const next of frontmatter.slice(lineIndex + 1)) {
+      if (!next.trim() || next.trimStart().startsWith("#")) continue;
+      if (!/^\s/.test(next)) break;
+      const scalar = next.trim().replace(/\s+#.*$/, "");
+      if (
+        !scalar ||
+        scalar.startsWith("- ") ||
+        scalar.startsWith("'") ||
+        scalar.startsWith('"') ||
+        scalar.startsWith(">") ||
+        scalar.startsWith("|") ||
+        /^[*!&[{]/.test(scalar) ||
+        /^[-?:](?:\s|$)/.test(scalar)
+      ) {
+        throw Error(`Cannot parse native ${field} frontmatter scalar`);
+      }
+      continuation.push(scalar);
+    }
+    if (!continuation.length) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return continuation.join(" ");
+  }
+  if (trimmed.startsWith('"')) {
+    let closing = -1;
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] !== '"') continue;
+      let slashes = 0;
+      for (let cursor = index - 1; trimmed[cursor] === "\\"; cursor--)
+        slashes++;
+      if (slashes % 2 === 0) {
+        closing = index;
+        break;
+      }
+    }
+    if (closing < 0) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    const remainder = trimmed.slice(closing + 1).trim();
+    if (remainder && !remainder.startsWith("#")) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    try {
+      const parsed: unknown = JSON.parse(trimmed.slice(0, closing + 1));
+      return typeof parsed === "string" ? parsed : undefined;
+    } catch {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+  }
+  if (trimmed.startsWith("'")) {
+    let closing = -1;
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] !== "'") continue;
+      if (trimmed[index + 1] === "'") {
+        index++;
+        continue;
+      }
+      closing = index;
+      break;
+    }
+    if (closing < 0) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    const remainder = trimmed.slice(closing + 1).trim();
+    if (remainder && !remainder.startsWith("#")) {
+      throw Error(`Cannot parse native ${field} frontmatter scalar`);
+    }
+    return trimmed.slice(1, closing).replaceAll("''", "'");
+  }
+  if (trimmed.startsWith(">") || trimmed.startsWith("|"))
+    throw Error(`Cannot parse native ${field} frontmatter scalar`);
+  const scalar = trimmed.replace(/\s+#.*$/, "");
+  if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
+    throw Error(`Cannot parse native ${field} frontmatter scalar`);
+  }
+  return scalar;
+}
+
 export function frontmatterIdentity(
   bytes: Buffer,
   field: string,
@@ -19,102 +128,24 @@ export function frontmatterIdentity(
     .find((line) => line.trim() && !line.trimStart().startsWith("#"))
     ?.trimStart();
   if (
-    frontmatter.some((line) => /^\s*<<\s*:/.test(line)) ||
+    frontmatter.some((line) => /^\s*(?:<<\s*:|\?)(?:\s|$)/.test(line)) ||
     firstContent?.startsWith("{")
   ) {
     throw Error(`Cannot parse native ${field} frontmatter structure`);
   }
+
+  let identity: string | undefined;
+  let declared = false;
   for (let lineIndex = 0; lineIndex < frontmatter.length; lineIndex++) {
-    const line = frontmatter[lineIndex];
-    const match = line.match(
-      new RegExp(
-        `^\\s*${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*(.*)$`,
-      ),
-    );
-    if (!match) continue;
-
-    const value = match[1].trim();
-    if (!value) {
-      const continuation: string[] = [];
-      for (const next of frontmatter.slice(lineIndex + 1)) {
-        if (!next.trim() || next.trimStart().startsWith("#")) continue;
-        if (!/^\s/.test(next)) break;
-        const scalar = next.trim().replace(/\s+#.*$/, "");
-        if (
-          !scalar ||
-          scalar.startsWith("- ") ||
-          scalar.startsWith("'") ||
-          scalar.startsWith('"') ||
-          scalar.startsWith(">") ||
-          scalar.startsWith("|") ||
-          /^[*!&[{]/.test(scalar) ||
-          /^[-?:](?:\s|$)/.test(scalar)
-        ) {
-          throw Error(`Cannot parse native ${field} frontmatter scalar`);
-        }
-        continuation.push(scalar);
-      }
-      if (!continuation.length) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      return continuation.join(" ");
+    const parsed = frontmatterScalar(frontmatter, lineIndex, field);
+    if (parsed === undefined) continue;
+    if (declared) {
+      throw Error(`Cannot parse native ${field} frontmatter structure`);
     }
-    if (value.startsWith('"')) {
-      let closing = -1;
-      for (let index = 1; index < value.length; index++) {
-        if (value[index] !== '"') continue;
-        let slashes = 0;
-        for (let cursor = index - 1; value[cursor] === "\\"; cursor--)
-          slashes++;
-        if (slashes % 2 === 0) {
-          closing = index;
-          break;
-        }
-      }
-      if (closing < 0) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      const remainder = value.slice(closing + 1).trim();
-      if (remainder && !remainder.startsWith("#")) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      try {
-        const parsed: unknown = JSON.parse(value.slice(0, closing + 1));
-        return typeof parsed === "string" ? parsed : undefined;
-      } catch {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-    }
-    if (value.startsWith("'")) {
-      let closing = -1;
-      for (let index = 1; index < value.length; index++) {
-        if (value[index] !== "'") continue;
-        if (value[index + 1] === "'") {
-          index++;
-          continue;
-        }
-        closing = index;
-        break;
-      }
-      if (closing < 0) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      const remainder = value.slice(closing + 1).trim();
-      if (remainder && !remainder.startsWith("#")) {
-        throw Error(`Cannot parse native ${field} frontmatter scalar`);
-      }
-      return value.slice(1, closing).replaceAll("''", "'");
-    }
-    if (value.startsWith(">") || value.startsWith("|"))
-      throw Error(`Cannot parse native ${field} frontmatter scalar`);
-    const scalar = value.replace(/\s+#.*$/, "");
-    if (/^[*!&[{]/.test(scalar) || /^[-?:](?:\s|$)/.test(scalar)) {
-      throw Error(`Cannot parse native ${field} frontmatter scalar`);
-    }
-    return scalar;
+    declared = true;
+    identity = parsed;
   }
-
-  return undefined;
+  return identity;
 }
 
 function decodeTomlBasicString(value: string, multiline = false) {
@@ -159,19 +190,54 @@ function decodeTomlBasicString(value: string, multiline = false) {
   return decoded;
 }
 
+function tomlStringDelimiter(text: string) {
+  return text.startsWith('"""') || text.startsWith("'''")
+    ? text.slice(0, 3)
+    : text[0] === '"' || text[0] === "'"
+      ? text[0]
+      : undefined;
+}
+
+function findBasicStringEnd(text: string, start: number, delimiter: string) {
+  const quote = delimiter[0];
+  const multiline = delimiter.length === 3;
+
+  for (let index = start; index < text.length; index++) {
+    const character = text[index];
+    if (quote === '"' && character === "\\") {
+      const escaped = text[index + 1];
+      if (!multiline && (escaped === "\n" || escaped === "\r")) {
+        throw Error("Cannot parse TOML identity scalar");
+      }
+      index++;
+      continue;
+    }
+    if (!multiline && (character === "\n" || character === "\r")) {
+      throw Error("Cannot parse TOML identity scalar");
+    }
+    if (character !== quote) continue;
+
+    if (!multiline) return index;
+    let run = 1;
+    while (text[index + run] === quote) run++;
+    if (run >= 6) throw Error("Cannot parse TOML identity scalar");
+    if (run >= 3) return index + run - 3;
+    index += run - 1;
+  }
+
+  return undefined;
+}
+
 function tomlStringIdentity(value: string) {
   const text = value.trimStart();
-  const delimiter =
-    text.startsWith('"""') || text.startsWith("'''")
-      ? text.slice(0, 3)
-      : text[0] === '"' || text[0] === "'"
-        ? text[0]
-        : undefined;
+  const delimiter = tomlStringDelimiter(text);
   if (!delimiter) throw Error("Cannot parse TOML identity scalar");
 
   const start = delimiter.length;
-  const closing = text.indexOf(delimiter, start);
-  if (closing < 0) throw Error("Cannot parse TOML identity scalar");
+  const closing = findBasicStringEnd(text, start, delimiter);
+  if (closing === undefined) {
+    throw Error("Cannot parse TOML identity scalar");
+  }
   const remainder = text.slice(closing + delimiter.length).trim();
   if (remainder && !remainder.startsWith("#")) {
     throw Error("Cannot parse TOML identity scalar");
@@ -222,10 +288,7 @@ function tomlAssignment(line: string) {
   return match ? { key: match[1], value: match[2] } : undefined;
 }
 
-export function tomlIdentity(
-  bytes: Buffer,
-  field: string,
-): string | undefined {
+export function tomlIdentity(bytes: Buffer, field: string): string | undefined {
   const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
   const lines = text.split("\n");
 
@@ -243,19 +306,17 @@ export function tomlIdentity(
       return tomlStringIdentity(expression);
     }
 
-    for (
-      let continuation = index + 1;
-      continuation < lines.length;
-      continuation++
-    ) {
-      expression += `\n${lines[continuation]}`;
-      const delimiter = expression.trimStart().slice(0, 3);
+    for (let continuation = index + 1; ; continuation++) {
+      const trimmed = expression.trimStart();
+      const delimiter = tomlStringDelimiter(trimmed);
       if (
-        expression.trimStart().indexOf(delimiter, delimiter.length) >=
-        delimiter.length
+        delimiter &&
+        findBasicStringEnd(trimmed, delimiter.length, delimiter) !== undefined
       ) {
         break;
       }
+      if (continuation >= lines.length) break;
+      expression += `\n${lines[continuation]}`;
     }
     return tomlStringIdentity(expression);
   }

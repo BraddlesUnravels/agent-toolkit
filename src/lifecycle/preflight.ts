@@ -116,10 +116,20 @@ async function assertNoIdentityCollision(
       }
 
       const bytes = await readFile(entry.full);
-      const identity =
-        claim.format === "toml"
-          ? tomlIdentity(bytes, claim.field)
-          : frontmatterIdentity(bytes, claim.field);
+      let identity: string | undefined;
+      try {
+        identity =
+          claim.format === "toml"
+            ? tomlIdentity(bytes, claim.field)
+            : frontmatterIdentity(bytes, claim.field);
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        throw Error(
+          `Cannot read native ${claim.field} from ${entry.relative} in ${target.root}: ${detail}. ` +
+            `Fix the file's frontmatter/TOML or move it out of ${claim.directory}, then rerun.`,
+          { cause },
+        );
+      }
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
           `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`,

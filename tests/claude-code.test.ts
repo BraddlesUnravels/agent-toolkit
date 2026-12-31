@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, symlink } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -12,9 +12,10 @@ import {
 import { compileToolkitDirectory } from "../src/app/prepare";
 import { validateRenderResult } from "../src/contracts/render-result";
 import type { ToolkitIR } from "../src/contracts/types";
+import { executeLifecycle } from "../src/lifecycle/execute";
 import { assertCompatibilityPolicy } from "../src/policy/compatibility";
 import { resolveTargetRoot } from "../src/cli/target-root";
-import { digest, withTemporaryRoot } from "./helpers";
+import { digest, exists, withTemporaryRoot } from "./helpers";
 import { claudeCodeAdapter } from "../src/adapters/claude-code/index";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -262,6 +263,41 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
         },
       ),
       /resolve to the same directory/,
+    );
+  });
+});
+
+test("Claude Code blocks collisions declared by quoted frontmatter keys", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-quoted-", async (root) => {
+    await mkdir(path.join(root, "agents"), { recursive: true });
+    await writeFile(
+      path.join(root, "agents/mine.md"),
+      '---\n"name": "coordinator"\n---\nforeign\n',
+    );
+
+    const rendered = renderClaudeCode(await liveIr(), { root });
+    await assert.rejects(
+      executeLifecycle("install", rendered),
+      /Native name collision: agents\/mine\.md declares "coordinator"/,
+    );
+    assert.equal(await exists(path.join(root, ".agent-toolkit")), false);
+  });
+});
+
+test("Claude Code identity errors identify the foreign file and target", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-malformed-", async (root) => {
+    await mkdir(path.join(root, "agents"), { recursive: true });
+    await writeFile(path.join(root, "agents/bad.md"), "---\nname: >\n---\n");
+
+    const rendered = renderClaudeCode(await liveIr(), { root });
+    await assert.rejects(
+      executeLifecycle("install", rendered),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("agents/bad.md") &&
+        error.message.includes(root) &&
+        error.message.includes("Fix the file's frontmatter/TOML") &&
+        error.cause instanceof Error,
     );
   });
 });
