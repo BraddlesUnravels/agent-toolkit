@@ -10,7 +10,10 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -32,12 +35,29 @@ jobs:
         with:
           node-version: 24
       - name: Run the committed installer from an isolated directory
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
-          dir="$(mktemp -d)"
+          package_version="$(node -p "require('./package.json').version")"
+          dir="$(mktemp -d "${RUNNER_TEMP:?}/agent-toolkit-artifact.XXXXXX")"
+          trap 'rm -rf "$dir"' EXIT
+          mkdir -p "$dir/home" "$dir/copilot-home" "$dir/claude-home" "$dir/codex-home"
+          export HOME="$dir/home"
+          export COPILOT_HOME="$dir/copilot-home"
+          export CLAUDE_CONFIG_DIR="$dir/claude-home"
+          export CODEX_HOME="$dir/codex-home"
           cp scripts/install.mjs "$dir/install.mjs"
           cd "$dir"
           test ! -e node_modules
           node install.mjs --help
-          output="$(node install.mjs install --scope project --repo "$dir" --dry-run --github "${GITHUB_REPOSITORY}" --ref "${GITHUB_HEAD_SHA:-$GITHUB_SHA}")"
+          test "$(node install.mjs --version)" = "$package_version"
+          output="$(node install.mjs install --scope project --repo "$dir" --dry-run --github "$SOURCE_REPO" --ref "$SOURCE_SHA")"
           printf '%s\n' "$output"
           grep -F "24 change(s), 0 conflict(s)" <<<"$output"
+          output="$(node install.mjs install --scope project --repo "$dir" --harness claude-code --dry-run --github "$SOURCE_REPO" --ref "$SOURCE_SHA")"
+          printf '%s\n' "$output"
+          grep -F "24 change(s), 0 conflict(s)" <<<"$output"
+          output="$(node install.mjs install --scope user --harness codex --accept-degraded --dry-run --github "$SOURCE_REPO" --ref "$SOURCE_SHA")"
+          printf '%s\n' "$output"
+          grep -F "25 change(s), 0 conflict(s)" <<<"$output"

@@ -2,16 +2,9 @@
 
 ## Status and evidence
 
-The Codex adapter is implemented on the Stage 05 branch. Its accepted
-prerequisite is `CLAUDE_ACCEPTED_SHA =
-7075fa4267edd43b3d7527ed8902e0f8410b189b`. `CODEX_ACCEPTED_SHA` is intentionally
-unset: acceptance requires a separately approved candidate commit.
-
-The implementation candidate is the reviewed working-tree change, not a
-commit. Mandatory independent review approved it after two material review
-cycles. `npm run check` passed 87/87 tests, including generated-artifact
-reproduction, TOML conformance, multi-root lifecycle and retained Copilot/Claude
-goldens. `git diff --check` passed.
+The Codex adapter is implemented over the shared toolkit IR and lifecycle.
+Installer, generated TOML, multi-root lifecycle and retained Copilot/Claude
+filesystem behaviour are covered by the repository's test suite.
 
 Primary sources were rechecked on 31 December 2026:
 
@@ -19,16 +12,15 @@ Primary sources were rechecked on 31 December 2026:
 - [AGENTS.md discovery](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
 - [Agent Skills](https://learn.chatgpt.com/docs/build-skills)
 
-The Codex CLI is not installed in this execution environment, so runtime
-discovery, delegation and skill-selection observations are **pending**. The
-adapter does not infer runtime evidence from a successful install or a valid
-TOML parse.
+The Codex CLI was not available for the recorded verification, so runtime
+discovery, delegation and skill selection remain **unverified**. The adapter
+does not infer runtime evidence from a successful install or a valid TOML
+parse.
 
 ## Standards decision
 
-**Decision B, approved for Stage 05:** install adapter-owned, non-executable
-standard references and a manual-activation index. Do not modify or create an
-`AGENTS.md`.
+The adapter installs non-executable standard references and a manual-activation
+index. It does not modify or create an `AGENTS.md`.
 
 Codex has no documented path-glob equivalent to Copilot `applyTo` or Claude
 Code `paths`. It loads one `AGENTS.md` candidate per directory from its Codex

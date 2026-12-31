@@ -133,3 +133,14 @@ after restoration.
 - Empty-directory pruning is best-effort and is not journalled. If interrupted,
   rerunning leaves at most empty directories behind.
 - This record does not constitute independent security or correctness approval.
+
+## Acceptance addendum (recorded in Stage 07)
+
+`S061_ACCEPTED_SHA=1f401005e1bc40e1e8bd461664cfaa7e24bfc3e0`
+
+The project owner explicitly accepted this Stage 06.1 SHA on 2026-12-31 as
+the Stage 07 base. This is an **owner acceptance record**, not an independent
+correctness-review verdict. No prior independent Stage 06.1 correctness
+verdict exists.
+
+<!-- PENDING: Stage 06.1 Independent Review verdict text and reviewer ID were not supplied and do not exist as a prior acceptance record. -->

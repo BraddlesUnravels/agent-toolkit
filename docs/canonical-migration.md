@@ -66,20 +66,25 @@ The six skills stay at their existing canonical locations and are byte-identical
 Executable evidence is in `tests/compiler.test.mjs` and
 `tests/installation.test.mjs`.
 
-## Stage 02 handoff
+## Stage 02 handoff (historical)
 
-Stage 02 can add another renderer over the same `ToolkitIR v1` compiler without
-changing canonical source paths. It should not add a new parser for agents or
-standards, nor import executable adapter code from a user-selected source
-archive.
+The handoff below applied at the Stage 01 revision
+`6bfdbadcd5d7b4e0e59ff843f9ba529d1ca2c1e3`: a later renderer should use the
+same `ToolkitIR v1` compiler, canonical source paths and trusted lifecycle
+without importing executable adapter code from a selected source archive.
 
-Known Stage 01 limits:
+At Stage 07 base
+`1f401005e1bc40e1e8bd461664cfaa7e24bfc3e0`, that handoff is implemented.
+The fixed registry renders Copilot CLI, Claude Code and OpenAI Codex outputs;
+all three use the shared lifecycle. Copilot runtime discovery and activation
+were observed on Copilot CLI 1.0.129. Claude Code and Codex runtime discovery
+and activation remain unverified.
 
-- Filesystem installation and current Copilot metadata are verified; runtime
-  agent/skill selection and model compliance are not.
-- The neutral glob interpretation is executable and tested. A second
-  harness-specific matcher must document and test its own deviations.
-- The public-archive path is tested with a synthetic GitHub-shaped archive and
-  a mocked fetch, not by fetching the candidate from GitHub.
-- Copilot resource placement is defined for safe component resources, but the
-  runtime treatment of those supporting files is not claimed.
+The historical Stage 01 limits still distinguish what filesystem and runtime
+evidence proves:
+
+- installation, ownership, rendering and Copilot CLI 1.0.129 observations do
+  not prove model compliance or deterministic agent/skill selection;
+- each harness-specific matcher documents and tests its own deviations; and
+- runtime treatment of supporting resource files must be demonstrated by that
+  harness rather than inferred from successful byte installation.

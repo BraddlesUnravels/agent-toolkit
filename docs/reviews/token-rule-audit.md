@@ -1,5 +1,9 @@
 # Token and rule audit
 
+> **Historical record.** Written against revision
+> `6bfdbadcd5d7b4e0e59ff843f9ba529d1ca2c1e3`; paths and layout are obsolete.
+> Not a current checklist.
+
 | Item | Value |
 | --- | --- |
 | Repository | `BraddlesUnravels/agent-toolkit` |

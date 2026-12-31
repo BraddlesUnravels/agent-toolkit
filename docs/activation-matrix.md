@@ -18,8 +18,13 @@ The Stage 06 integration smoke test exercises native assets through the
 standalone installer for **user and project scope**. File presence and ownership
 hashes have been observed in all six combinations. Copilot CLI 1.0.129 was also
 probed in isolated user and project configurations; Claude Code and Codex CLIs
-were unavailable, so their runtime phases remain unverified. See
+were unavailable, so their runtime phases remain `unverified`. See
 [the Stage 06 verification record](verification/stage-06.md) for exact checks.
+
+Stage 06.1 changed the standalone lifecycle and source/provenance handling
+without changing rendered toolkit assets: the cross-harness golden output was
+unchanged. Its evidence therefore adds installer behaviour without promoting
+Claude Code or Codex runtime discovery, activation or enforcement.
 
 | Harness | Scope | Component | Render / install | Discover | Activate | Enforce |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -601,7 +606,7 @@ Prefer a single installation scope unless distribution requirements justify both
 
 Future harness adapters should preserve the underlying engineering guidance while translating platform-specific discovery and activation metadata.
 
-Stage 02 records these separately in each renderer's compatibility report:
+Each renderer records these separately in its compatibility report:
 
 | Phase | Meaning |
 | --- | --- |
@@ -613,7 +618,7 @@ Stage 02 records these separately in each renderer's compatibility report:
 Copilot rendering reports each phase explicitly. The static diagnostics remain
 `unverified` for runtime discovery, activation and enforcement because install
 does not execute or authenticate Copilot CLI. Version-specific observations are
-documented separately in [the Copilot adapter evidence](adapters/copilot-cli.md#stage-03-executable-evidence).
+documented separately in [the Copilot adapter evidence](adapters/copilot-cli.md#executable-evidence).
 
 ## References
 
