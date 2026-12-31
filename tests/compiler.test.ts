@@ -17,15 +17,15 @@ const BASELINE_HASHES = {
   "agents/appsec-engineer.agent.md":
     "2ca8078082322575aa92efd4f895466ad9c13269aaac85078f31ae87bf593499",
   "agents/coordinator.agent.md":
-    "71e2eced3583599faddc6cdeabdab7eba388fa60704b471cc7a54664cd5e29ec",
+    "eb3a50650c8e91cb7629f5594d712efc613f62b67e7304a97bf6410d022c4278",
   "agents/independent-reviewer.agent.md":
     "c231506c440dbd4e6558de7f513caffa28ee3e3f93dc65b9daf856ef1b82d3ed",
   "instructions/core/agent-operations.instructions.md":
-    "1eb8b39df59f0e1593d2211607b6feeddd156ea27c0dcd67989f13a450a378fc",
+    "8c4805b4177d9ff91202db00f91b20c91b49783695efaed0e327914b7242c5bf",
   "instructions/core/implementation-readability.instructions.md":
     "a61643564b0db51ef3b514c7b06ce356f67dc12071b6457c8aa2b09b1b01f6d3",
   "instructions/core/review-verification.instructions.md":
-    "d1f95d44b9bb4950289b461e6d3d095be519a9d92e75adc9f3a0bcaf6b6e7ed7",
+    "45647a73cc43f1238f37c057f6283e8acc34642caeb3c708b18307f9ca9fdcae",
   "instructions/core/test-design.instructions.md":
     "692fd45bb567c783caa131d38fba8ea9de5fed98f52ae7635b4069a43d772afb",
   "instructions/engineering/api-contracts.instructions.md":

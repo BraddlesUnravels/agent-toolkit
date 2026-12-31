@@ -12,6 +12,62 @@ adapter translates them into its own native file contract where one exists.
 This matrix does not independently establish that any harness has loaded or
 invoked every component.
 
+## Cross-harness evidence by phase (Stage 06)
+
+The Stage 06 integration smoke test exercises native assets through the
+standalone installer for **user and project scope**. File presence and ownership
+hashes have been observed in all six combinations. Copilot CLI 1.0.129 was also
+probed in isolated user and project configurations; Claude Code and Codex CLIs
+were unavailable, so their runtime phases remain unverified. See
+[the Stage 06 verification record](verification/stage-06.md) for exact checks.
+
+| Harness | Scope | Component | Render / install | Discover | Activate | Enforce |
+| --- | --- | --- | --- | --- | --- | --- |
+| Copilot CLI | User | Agents | Native `.agent.md` observed | Explicit selection observed | Explicit `--agent` observed | Tool allowlist unverified |
+| Copilot CLI | Project | Agents | Native `.agent.md` observed | Explicit selection observed | Explicit `--agent` and spontaneous delegation observed | Tool allowlist unverified |
+| Copilot CLI | User | Standards | Native `*.instructions.md` with `applyTo` observed | `instruction list` observed | Activation unverified | Guidance, not an enforced policy |
+| Copilot CLI | Project | Standards | Native `*.instructions.md` with `applyTo` observed | `instruction list` observed | One `should ` naming task complied; matching/unmatched matrix incomplete | Guidance, not an enforced policy |
+| Copilot CLI | User | Skills | Native `SKILL.md` and resources observed | `skill list` observed | On-demand selection unverified | Skill prose is not a sandbox |
+| Copilot CLI | Project | Skills | Native `SKILL.md` and resources observed | `skill list` observed | On-demand selection unverified | Skill prose is not a sandbox |
+| Claude Code | User | Agents | Translated `.md` agent definitions emitted | Unverified | Delegation unverified | Native permissions unverified |
+| Claude Code | Project | Agents | Translated `.md` agent definitions emitted | Unverified | Delegation unverified | Native permissions unverified |
+| Claude Code | User | Standards | Native rules with `paths` emitted | Unverified | File-triggered matching unverified | Guidance, not an enforced policy |
+| Claude Code | Project | Standards | Native rules with `paths` emitted | Unverified | File-triggered matching unverified | Guidance, not an enforced policy |
+| Claude Code | User | Skills | Native `SKILL.md` and resources emitted | Unverified | On-demand selection unverified | Skill prose is not a sandbox |
+| Claude Code | Project | Skills | Native `SKILL.md` and resources emitted | Unverified | On-demand selection unverified | Skill prose is not a sandbox |
+| Codex | User | Agents | Translated `.toml` definitions emitted | Unverified | Delegation unverified | Per-agent tool allowlists degraded; parent sandbox applies |
+| Codex | Project | Agents | Translated `.toml` definitions emitted | Unverified | Delegation unverified | Per-agent tool allowlists degraded; parent sandbox applies |
+| Codex | User | Standards | **Inactive reference copies** emitted | Not discovered as active rules | **Degraded: manual `AGENTS.md` opt-in** | No native file-glob enforcement |
+| Codex | Project | Standards | **Inactive reference copies** emitted | Not discovered as active rules | **Degraded: manual `AGENTS.md` opt-in** | No native file-glob enforcement |
+| Codex | User | Skills | Native `SKILL.md` and resources emitted | Unverified | On-demand selection unverified | Skill prose is not a sandbox |
+| Codex | Project | Skills | Native `SKILL.md` and resources emitted | Unverified | On-demand selection unverified | Skill prose is not a sandbox |
+
+The Copilot discovery and activation entries are isolated native-CLI
+observations. Other runtime rows are `unverified`; platform documentation and
+adapter diagnostics alone do not promote them. `native`, `translated`,
+`degraded`, `unsupported` and `unverified` retain the per-feature meanings
+assigned by the adapters; this summary does not replace generated compatibility
+diagnostics. The installer enforces its own ownership, path and preflight
+constraints, not the harness's agent permissions or model behaviour.
+
+The canonical `test-design` standard requires lowercase `should ` for new or
+modified `test(...)`/`it(...)` case descriptions. The Stage 06 smoke test
+confirms it is rendered to Copilot and Claude rules and to a **Codex reference**.
+The canonical `review-verification` standard and coordinator also require an
+independent reviewer for completed code/test changes. A Copilot 1.0.129 probe
+observed both explicit reviewer activation and spontaneous delegation for a
+review request, but that does not approve a candidate revision. A matching
+file's path establishes applicability; model compliance remains probabilistic.
+For Codex, neither requirement activates until a user intentionally adopts the
+appropriate reference content in a trusted `AGENTS.md`.
+
+Primary platform documentation: [Copilot instruction scope](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions),
+[Copilot custom agents](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli),
+[Claude Code path-specific rules](https://code.claude.com/docs/en/memory),
+[Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents),
+[Codex skills](https://learn.chatgpt.com/docs/build-skills) and
+[Codex `AGENTS.md` discovery](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
+
 ## Activation model
 
 The toolkit has three component types.

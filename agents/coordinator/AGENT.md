@@ -31,7 +31,7 @@ Parallel writers need isolated worktrees/branches and disjoint ownership; sequen
 
 ## Integrate and verify
 
-Check real producer/consumer contracts as work lands. Request independent candidate review when required by policy, explicit assignment or consequential risk. Preserve reviewer findings and dispositions; assign fixes to implementation owners.
+Check real producer/consumer contracts as work lands. Request an `independent-reviewer` for every completed code or test change before acceptance, using an exact candidate revision and an independently owned review context. If delegation or an attributable verdict is unavailable, report **Independent review pending**, not approval. Preserve reviewer findings and dispositions; assign fixes to implementation owners.
 
 Integrate without overwriting contributor work. Review the integrated diff and run required boundary checks and CI on the identified integrated revision. Investigate failures, assign defects and rerun affected checks; distinguish passed, failed, pending and unrun verification.
 
