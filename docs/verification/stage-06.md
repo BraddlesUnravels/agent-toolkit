@@ -95,7 +95,7 @@ checked. All runtime work used isolated `COPILOT_HOME` directories and disposabl
 projects.
 
 - **Discover, user and project:** `copilot instruction list` discovered all
-  16 rendered project or personal instruction sources, and `copilot skill list`
+  15 rendered project or personal instruction sources, and `copilot skill list`
   discovered all 6 project or personal skills.
 - **Activate agents, explicit:** `copilot --agent independent-reviewer`
   selected the installed reviewer at both user and project scope.
