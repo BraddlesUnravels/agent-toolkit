@@ -7,10 +7,10 @@ Status: **Verification pending — not independently accepted.**
 | Item | Value |
 | --- | --- |
 | Base | `738107e99eaf287600c16c11bce40aca3c2d6ddf` |
-| Tested implementation candidate | `b55c756c2ddee34aa51cf1f79fdf0aae22e19312` |
+| Tested implementation candidate | `bf4879824b4ebfffc4867c8bfd2d85f2d775e1c1` |
 | Node.js | `v24.14.1` |
 | npm | `11.12.1` |
-| Generated installer SHA-256 | `e103e1797daddd1741a09854ede295c47e4bb7a5cf73b1fe3263d617d5cc2e0a` |
+| Generated installer SHA-256 | `21a56f0c19f5b4d2c81e1ef65f6a112e7c26f00f174a535e7e0f752cff134f82` |
 
 The implementation candidate is the final integrated code and artifact revision
 before this evidence record. The security and independent-review target is the
@@ -42,7 +42,7 @@ All generated output remained byte-stable outside the standalone installer:
 | --- | --- |
 | `node --version && npm --version` | `v24.14.1` / `11.12.1` |
 | `npm ci` | Passed; zero audit vulnerabilities |
-| `npm run check` | Passed: typecheck, lint, format, reproducible build and 149/149 tests |
+| `npm run check` | Passed: typecheck, lint, format, reproducible build and 153/153 tests |
 | `npm run build:check` | Passed |
 | `node --test tests/cross-harness-smoke.test.mjs` | Passed: 13/13 |
 | `git diff --check 738107e99eaf287600c16c11bce40aca3c2d6ddf..HEAD` | Passed |
@@ -83,6 +83,28 @@ All probes used the committed artifact with fresh `HOME`, `COPILOT_HOME`,
 | F07/D4 | `tests/source-trust.test.ts`: pax commit parsing/extraction, source output, manifest compatibility/validation, local source, and version/help |
 | F09 | `tests/source-trust.test.ts`: empty target, modified-file verify summary, and remote/local/legacy source lines |
 | F11/I4 | `tests/source-trust.test.ts`: uppercase full SHA, abbreviated SHA, and null response body |
+| SEC-002 | `tests/claude-code.test.ts`: ANSI/control characters in identity paths are rendered inert |
+| SEC-003 | `tests/source-trust.test.ts`: CLI and manifest repository validation reject traversal-shaped values |
+| SEC-004 | `tests/source-trust.test.ts`: `package.json` size boundary and duplicate-key rejection |
+
+## Independent security assessment
+
+Assignment 14 completed against
+`703317fdf302d60cd2f03f2cd3d6c372a0a2025a`.
+
+| Finding | Severity | Disposition |
+| --- | --- | --- |
+| S061-SEC-001 | Medium | **Accepted by the project owner on 2026-12-31.** The preflight/application directory-swap TOCTOU risk is accepted as proportionate to the current local checkout/install threat model and operating requirements. |
+| S061-SEC-002 | Low | Fixed in `430ff61a15ac88f0f6d7b25b989aa646df666023`: control characters in native identity paths are escaped. |
+| S061-SEC-003 | Low | Fixed in `84200824a731dc87da55be3092635f6927fbe078`: manifest repository provenance uses strict shared CLI validation. |
+| S061-SEC-004 | Low | Fixed in `84200824a731dc87da55be3092635f6927fbe078`: local marker files are bounded to 64 KiB and duplicate JSON keys are rejected. |
+
+The accepted S061-SEC-001 limitation requires a concurrently executing process
+with write access to an installer target's parent directory to replace a
+validated directory with a symlink between preflight and application. It is not
+mitigated by this candidate and remains a documented residual risk. The
+security assessment otherwise confirmed the F04/F05/F06/F07/D4 boundary
+controls described in its report.
 
 The WS1 and WS3 "fails on base" cases were run against the exact base and
 failed there. WS2 recorded 11 regressions failing at base; its four
