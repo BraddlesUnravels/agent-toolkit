@@ -72,8 +72,8 @@ node install.mjs --help
 The verified base artifact printed:
 
 ```text
-0.5.0
-agent-toolkit installer 0.5.0
+1.0.0
+agent-toolkit installer 1.0.0
 ```
 
 The version identifies the downloaded installer, not the selected source ref.
@@ -235,7 +235,7 @@ install complete (filesystem checks only; validate copilot discovery separately)
 An install and later `status` report the recorded source:
 
 ```text
-Source: local checkout, installer 0.5.0
+Source: local checkout, installer 1.0.0
 ```
 
 A GitHub source reports its repository, requested ref, resolved 40-character

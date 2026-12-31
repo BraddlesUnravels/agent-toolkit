@@ -87,8 +87,8 @@ node install.mjs --help
 Against the artifact at this documentation base, these began:
 
 ```text
-0.5.0
-agent-toolkit installer 0.5.0
+1.0.0
+agent-toolkit installer 1.0.0
 ```
 
 The reported value comes from the installer you downloaded; check it rather
