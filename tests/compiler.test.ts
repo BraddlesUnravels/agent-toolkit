@@ -27,7 +27,7 @@ const BASELINE_HASHES = {
   "instructions/core/review-verification.instructions.md":
     "d1f95d44b9bb4950289b461e6d3d095be519a9d92e75adc9f3a0bcaf6b6e7ed7",
   "instructions/core/test-design.instructions.md":
-    "19fe30006739410f0c59ff1664da217881eed50700d59f5d107827d2cd58a38b",
+    "692fd45bb567c783caa131d38fba8ea9de5fed98f52ae7635b4069a43d772afb",
   "instructions/engineering/api-contracts.instructions.md":
     "0879a1680b62c68705f52b11c312cd4c9121cc5799193ff18405b72bd03aabcc",
   "instructions/engineering/application-security.instructions.md":

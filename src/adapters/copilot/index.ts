@@ -85,14 +85,21 @@ export function renderCopilot(
   }
 
   const compatibility = copilotCompatibility(ir);
+  const location = context.targetLocations?.[0];
   const targets = [
     {
-      id: context.targetId ?? "copilot",
-      root: context.root ?? ".",
-      allowedPaths: [...(context.allowedPaths ?? COPILOT_ALLOWED_PATHS)],
+      id: location?.id ?? context.targetId ?? "copilot",
+      root: location?.root ?? context.root ?? ".",
+      allowedPaths: [
+        ...(location?.allowedPaths ??
+          context.allowedPaths ??
+          COPILOT_ALLOWED_PATHS),
+      ],
       files,
       resources,
-      protectedPaths: [...(context.protectedPaths ?? [])],
+      protectedPaths: [
+        ...(location?.protectedPaths ?? context.protectedPaths ?? []),
+      ],
     },
   ];
 
@@ -111,6 +118,12 @@ export function renderCopilot(
 export const copilotAdapter: HarnessAdapter = {
   id: "copilot",
   allowedPaths: COPILOT_ALLOWED_PATHS,
-  locateRoot: locateCopilotRoot,
+  locateTargets: (request) => [
+    {
+      id: "copilot",
+      allowedPaths: COPILOT_ALLOWED_PATHS,
+      ...locateCopilotRoot(request),
+    },
+  ],
   render: renderCopilot,
 };

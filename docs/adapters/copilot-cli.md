@@ -107,8 +107,8 @@ Stage 03 does not claim automatic routing or universal tool enforcement beyond
 the generated Copilot metadata and the recorded CLI 1.0.129 evidence.
 
 `--harness` defaults to `copilot`. Naming `copilot` explicitly is equivalent.
-`claude-code` and `codex` are rejected as unsupported until their respective
-stages add trusted renderers.
+Later stages added fixed trusted renderers for `claude-code` and `codex`;
+their activation semantics are documented separately.
 
 ## Tests
 

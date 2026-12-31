@@ -69,16 +69,24 @@ export function renderClaudeCode(
     }
   }
 
+  const location = context.targetLocations?.[0];
+
   return {
     harness: "claude-code",
     targets: [
       {
-        id: context.targetId ?? "claude-code",
-        root: context.root ?? ".",
-        allowedPaths: [...(context.allowedPaths ?? CLAUDE_CODE_ALLOWED_PATHS)],
+        id: location?.id ?? context.targetId ?? "claude-code",
+        root: location?.root ?? context.root ?? ".",
+        allowedPaths: [
+          ...(location?.allowedPaths ??
+            context.allowedPaths ??
+            CLAUDE_CODE_ALLOWED_PATHS),
+        ],
         files,
         resources,
-        protectedPaths: [...(context.protectedPaths ?? [])],
+        protectedPaths: [
+          ...(location?.protectedPaths ?? context.protectedPaths ?? []),
+        ],
         identityClaims: [
           {
             directory: "agents/",
@@ -98,6 +106,12 @@ export function renderClaudeCode(
 export const claudeCodeAdapter: HarnessAdapter = {
   id: "claude-code",
   allowedPaths: CLAUDE_CODE_ALLOWED_PATHS,
-  locateRoot: locateClaudeCodeRoot,
+  locateTargets: (request) => [
+    {
+      id: "claude-code",
+      allowedPaths: CLAUDE_CODE_ALLOWED_PATHS,
+      ...locateClaudeCodeRoot(request),
+    },
+  ],
   render: renderClaudeCode,
 };
