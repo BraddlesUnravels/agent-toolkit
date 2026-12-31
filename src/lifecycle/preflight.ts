@@ -51,6 +51,18 @@ async function physicalRoot(target: RenderTarget, roots: Map<string, string>) {
   return root;
 }
 
+function identityMessagePath(value: string) {
+  let safe = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    safe +=
+      code > 0x1f && (code < 0x7f || code > 0x9f)
+        ? character
+        : `\\u${code.toString(16).padStart(4, "0")}`;
+  }
+  return safe;
+}
+
 async function assertNoIdentityCollision(
   target: RenderTarget,
   manifest: TargetState["manifest"],
@@ -125,14 +137,14 @@ async function assertNoIdentityCollision(
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);
         throw Error(
-          `Cannot read native ${claim.field} from ${entry.relative} in ${target.root}: ${detail}. ` +
-            `Fix the file's frontmatter/TOML or move it out of ${claim.directory}, then rerun.`,
+          `Cannot read native ${claim.field} from ${identityMessagePath(entry.relative)} in ${identityMessagePath(target.root)}: ${detail}. ` +
+            `Fix the file's frontmatter/TOML or move it out of ${identityMessagePath(claim.directory)}, then rerun.`,
           { cause },
         );
       }
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
-          `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`,
+          `Native ${claim.field} collision: ${identityMessagePath(entry.relative)} declares ${JSON.stringify(identity)}`,
         );
       }
     }
