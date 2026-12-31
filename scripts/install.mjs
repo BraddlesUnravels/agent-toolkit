@@ -1324,6 +1324,7 @@ var SKILL_METADATA_KEYS = /* @__PURE__ */ new Set([
 ]);
 
 // src/source/local.ts
+var MAX_PACKAGE_JSON_BYTES = 64 * 1024;
 async function readLocalTree(directory, prefix = "") {
   const info = await statOrNull(directory);
   if (!info?.isDirectory() || info.isSymbolicLink()) {
@@ -1377,6 +1378,40 @@ async function installerBelongsToCheckout(sourceRoot, installerPath) {
     return false;
   }
 }
+function hasDuplicateJsonKeys(json) {
+  const containers = [];
+  for (let index = 0; index < json.length; index++) {
+    const character = json[index];
+    if (character === '"') {
+      const start = index++;
+      while (index < json.length && json[index] !== '"') {
+        if (json[index] === "\\") index++;
+        index++;
+      }
+      if (index >= json.length) return false;
+      const container = containers.at(-1);
+      if (container?.keys && container.expectingKey) {
+        const key = JSON.parse(json.slice(start, index + 1));
+        if (typeof key !== "string" || container.keys.has(key)) return true;
+        container.keys.add(key);
+        container.expectingKey = false;
+      }
+      continue;
+    }
+    if (character === "{") {
+      containers.push({ closer: "}", keys: /* @__PURE__ */ new Set(), expectingKey: true });
+    } else if (character === "[") {
+      containers.push({ closer: "]", keys: null, expectingKey: false });
+    } else if (character === "}" || character === "]") {
+      const container = containers.at(-1);
+      if (container?.closer === character) containers.pop();
+    } else if (character === ",") {
+      const container = containers.at(-1);
+      if (container?.keys) container.expectingKey = true;
+    }
+  }
+  return false;
+}
 async function isToolkitCheckout(sourceRoot, installerPath) {
   const [root, packageFile, srcDirectory, mainFile, localSources] = await Promise.all([
     statOrNull(sourceRoot),
@@ -1385,13 +1420,16 @@ async function isToolkitCheckout(sourceRoot, installerPath) {
     statOrNull(path5.join(sourceRoot, "src/main.ts")),
     hasLocalSources(sourceRoot)
   ]);
-  if (!root?.isDirectory() || root.isSymbolicLink() || !packageFile?.isFile() || packageFile.isSymbolicLink() || !srcDirectory?.isDirectory() || srcDirectory.isSymbolicLink() || !mainFile?.isFile() || mainFile.isSymbolicLink() || !localSources)
+  if (!root?.isDirectory() || root.isSymbolicLink() || !packageFile?.isFile() || packageFile.isSymbolicLink() || packageFile.size > MAX_PACKAGE_JSON_BYTES || !srcDirectory?.isDirectory() || srcDirectory.isSymbolicLink() || !mainFile?.isFile() || mainFile.isSymbolicLink() || !localSources)
     return false;
   let packageValue;
   try {
-    packageValue = JSON.parse(
-      await readFile(path5.join(sourceRoot, "package.json"), "utf8")
+    const packageJson = await readFile(
+      path5.join(sourceRoot, "package.json"),
+      "utf8"
     );
+    if (hasDuplicateJsonKeys(packageJson)) return false;
+    packageValue = JSON.parse(packageJson);
   } catch {
     return false;
   }
@@ -2742,8 +2780,13 @@ var SOURCE_KEYS = /* @__PURE__ */ new Set([
   "commit",
   "installer"
 ]);
-var REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 var COMMIT = /^[0-9a-f]{40}$/;
+function isGithubRepository(value) {
+  const parts = value.split("/");
+  if (parts.length !== 2) return false;
+  const [owner, repository] = parts;
+  return /^[A-Za-z0-9-]+$/.test(owner) && /^[A-Za-z0-9_.-]+$/.test(repository) && repository !== "." && repository !== "..";
+}
 function hasControlCharacter(value) {
   for (let index = 0; index < value.length; index++) {
     const code = value.charCodeAt(index);
@@ -2797,7 +2840,7 @@ function parseManifestSource(value) {
       installer: value.installer
     };
   }
-  if (typeof value.repository !== "string" || !REPOSITORY.test(value.repository) || typeof value.ref !== "string" || !/^[\w./-]+$/.test(value.ref) || value.ref.includes(".."))
+  if (typeof value.repository !== "string" || !isGithubRepository(value.repository) || typeof value.ref !== "string" || !/^[\w./-]+$/.test(value.ref) || value.ref.includes(".."))
     throw Error("Invalid manifest source record");
   return {
     kind: "github",
@@ -3369,6 +3412,14 @@ async function physicalRoot(target, roots) {
   roots.set(rootKey, root);
   return root;
 }
+function identityMessagePath(value) {
+  let safe = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    safe += code > 31 && (code < 127 || code > 159) ? character : `\\u${code.toString(16).padStart(4, "0")}`;
+  }
+  return safe;
+}
 async function assertNoIdentityCollision(target, manifest) {
   for (const claim of target.identityClaims ?? []) {
     const directory = path12.join(
@@ -3417,13 +3468,13 @@ async function assertNoIdentityCollision(target, manifest) {
       } catch (cause) {
         const detail = cause instanceof Error ? cause.message : String(cause);
         throw Error(
-          `Cannot read native ${claim.field} from ${entry.relative} in ${target.root}: ${detail}. Fix the file's frontmatter/TOML or move it out of ${claim.directory}, then rerun.`,
+          `Cannot read native ${claim.field} from ${identityMessagePath(entry.relative)} in ${identityMessagePath(target.root)}: ${detail}. Fix the file's frontmatter/TOML or move it out of ${identityMessagePath(claim.directory)}, then rerun.`,
           { cause }
         );
       }
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
-          `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`
+          `Native ${claim.field} collision: ${identityMessagePath(entry.relative)} declares ${JSON.stringify(identity)}`
         );
       }
     }
@@ -3690,12 +3741,8 @@ function parseArgs(argv) {
   if (options.command !== "install" && (options.github || options.ref)) {
     throw Error("--github and --ref only apply to install");
   }
-  if (options.github) {
-    const [owner, repository] = options.github.split("/");
-    if (!/^[A-Za-z0-9-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repository) || repository === "." || repository === "..") {
-      throw Error("--github must be OWNER/REPO");
-    }
-  }
+  if (options.github && !isGithubRepository(options.github))
+    throw Error("--github must be OWNER/REPO");
   if (options.ref && (!/^[\w./-]+$/.test(options.ref) || options.ref.includes(".."))) {
     throw Error("Invalid Git ref");
   }
