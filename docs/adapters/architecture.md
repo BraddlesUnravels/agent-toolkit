@@ -33,7 +33,7 @@ ownership, conflict refusal, atomic writes and per-file recovery.
 
 ## Shared render contract
 
-Stage 02 adds one in-process contract, not a plugin loader:
+The installer exposes one trusted, in-process render contract:
 
 ```js
 render(ir, context) -> {
@@ -86,9 +86,9 @@ diagnostic may be undeclared, every component must declare at least one render
 feature and every component must have an activation requirement. Empty or
 partial coverage fails before lifecycle planning.
 
-`render()` is a fixed trusted dispatch to built-in renderers. Stage 02 does not
-implement remote adapters, dynamic imports or adapter execution from downloaded
-content.
+`render()` is fixed trusted dispatch to the built-in Copilot, Claude Code and
+Codex renderers. There is no plugin loader, dynamic import or adapter execution
+from downloaded content.
 
 ## Implemented adapter mappings
 
@@ -118,10 +118,10 @@ content.
 | Standard | non-executable `agent-toolkit/standards/<id>/REFERENCE.md` plus an index |
 | Skill | unchanged `$HOME/.agents/skills/<name>/` or `.agents/skills/<name>/` tree |
 
-Copilot, Claude Code and Codex are implemented in the fixed adapter registry.
-`--harness` defaults to Copilot and never installs more than one harness
-implicitly. Codex standards use the developer-approved degraded reference
-strategy, so a full install requires `--accept-degraded`.
+Copilot, Claude Code and Codex are implemented in the fixed adapter registry
+(`src/adapters/index.ts:8-40`). `--harness` defaults to Copilot and never
+installs more than one harness implicitly. Codex standards use the approved
+degraded reference strategy, so a full install requires `--accept-degraded`.
 
 ## Shared lifecycle
 
@@ -148,6 +148,36 @@ and dry-run use the same preflight and ownership rules. Unmanaged files,
 locally modified owned files, unmanaged `AGENTS.md`/`CLAUDE.md`, settings and
 manifest-forbidden paths are never overwritten.
 
+## Lifecycle invariants
+
+- An unmanaged existing destination, a modified owned file, or a modified file
+  selected for removal is a planning conflict and is not overwritten or
+  removed (`src/lifecycle/plan.ts:22-76`).
+- The lifecycle prepares every rendered target and records every target's
+  actions and conflicts before application; any conflict or dry run returns
+  without writes (`src/lifecycle/preflight.ts:195-218`,
+  `src/lifecycle/execute.ts:71-93`, `src/lifecycle/execute.ts:136-162`).
+- Each physical root has its own one-entry `pending` journal in the version 1
+  manifest. The journal is saved before a file action and cleared after it
+  (`src/lifecycle/apply.ts:54-84`). Recovery is per root, not a global
+  multi-root transaction.
+- Uninstall pruning removes only empty directories strictly below an adapter
+  allowlist prefix. It never removes the allowlist directory itself, the target
+  root or a non-empty directory (`src/lifecycle/prune.ts:16-65`).
+- Fresh content files request mode `0644`; ownership manifests request `0600`
+  (`src/lifecycle/fs.ts:104-126`,
+  `src/lifecycle/manifest-store.ts:39-47`). The process umask and existing
+  unchanged files can retain more restrictive modes.
+- Automatic local acquisition requires all canonical roots plus
+  `package.json`, `src/`, `src/main.ts`, the `agent-toolkit` package name and an
+  installer physically belonging to that checkout. Canonical-looking trees
+  that fail the marker are ignored in favour of the remote source
+  (`src/source/local.ts:139-193`, `src/app/acquire.ts:26-71`).
+- Every physical root keeps a version 1 manifest. A missing `source` field is
+  accepted, while a present field is strictly validated, so older manifests
+  remain compatible with source provenance
+  (`src/lifecycle/manifest.ts:141-188`).
+
 ## Distribution and trust boundary
 
 `scripts/install.mjs` remains one downloadable Node.js file, but it is now a
@@ -165,12 +195,22 @@ fail if the committed file is not byte-identical to a fresh build.
 | `src/shared` | hashing, path safety, small fs helper | nothing |
 | `src/contracts` | `ToolkitIR`, `RenderResult` types and validator | shared |
 | `src/compiler` | canonical source to `ToolkitIR` | shared, contracts |
-| `src/adapters` | harness selection and the Copilot renderer (pure) | shared, contracts |
+| `src/adapters/{copilot,claude-code,codex}` | pure built-in renderers, native mappings and compatibility evidence | shared, contracts |
+| `src/adapters/harness-homes.ts` | default and environment-provided harness roots | shared, contracts |
+| `src/adapters/index.ts` | fixed adapter registry and render dispatch | adapters, shared, contracts |
 | `src/policy` | compatibility acknowledgement policy | shared, contracts |
-| `src/lifecycle` | pure planning (`plan`, `journal`, `manifest`, `topology`) separated from filesystem operations (`fs`, `apply`, `manifest-store`, `recovery`, `preflight`) | shared, contracts, policy |
+| `src/lifecycle` | pure planning (`plan`, `journal`, `manifest`, `topology`) separated from filesystem operations (`fs`, `apply`, `manifest-store`, `preflight`, `recovery`) | shared, contracts, policy |
+| `src/lifecycle/native-identity.ts` | conservative YAML/TOML native identity readers | shared |
+| `src/lifecycle/prune.ts` | bounded best-effort empty-directory cleanup | shared |
 | `src/source` | local directory, tar archive and remote GitHub sources | shared, contracts, compiler |
 | `src/app` | source acquisition and render preparation | all of the above |
 | `src/cli` | argument parsing, target-root resolution, report presentation | all of the above |
+| `src/version.ts` | build-time installer version | none |
+
+The ownership manifest remains version 1 and may contain an optional `source`
+record describing the local checkout or resolved GitHub repository, ref,
+commit and installer version (`src/contracts/types.ts:153-158`,
+`src/lifecycle/manifest.ts:102-140`).
 
 `tests/architecture.test.ts` enforces these import boundaries, so lifecycle
 never imports an adapter and adapters never touch the filesystem. Relative
@@ -187,8 +227,9 @@ pending journal per physical root.
 
 ## Third-party package evaluation
 
-Measured by bundling each package alone with esbuild against the current
-77 KB installer:
+The initial package evaluation measured additions by bundling each package
+alone with esbuild against the then-current 77 KB installer. The decisions
+remain architectural guardrails, not claims about the current bundle size:
 
 | Package | Added bundle size | Decision | Reason |
 | --- | --- | --- | --- |
@@ -204,16 +245,25 @@ A remote repository archive is bounded, unpacked and validated as content only.
 are never imported or run. Only canonical component files can enter the
 compiler, and only adapter-rendered native files can enter the planner.
 
-The existing Copilot manifest version 1 and pending journal remain unchanged.
-Generated agent/standard bytes are regression-tested against the historical
-Copilot outputs, and skill bytes remain unchanged.
+The version 1 manifest and pending journal are shared by all adapters. The
+optional `source` record does not require a manifest version increment. Generated
+Copilot agent/standard bytes are regression-tested against historical outputs,
+and skill bytes remain unchanged.
 
-## Adapter handoff contract
+## Implemented handoff contract
 
-The Claude renderer must be a pure trusted module-level function with the same
-contract as `renderCopilot()`: consume only ToolkitIR and explicit context,
-return native file bytes/resources plus per-component/per-feature compatibility,
-and perform no parsing, I/O or settings/`CLAUDE.md` mutation. Add it to the fixed
-in-process dispatch when implemented; keep using `executeLifecycle()` for
-installation, status, verification and uninstall. Runtime discovery and
-activation evidence stays separate from byte rendering.
+The Copilot, Claude Code and Codex renderers are pure trusted functions. Each
+consumes only `ToolkitIR v1` and explicit target context, returns native bytes,
+resources and compatibility evidence, and performs no source parsing or
+filesystem, network or process I/O. The fixed registry uses `executeLifecycle()`
+for installation, status, verification and uninstall. Byte rendering remains
+separate from runtime discovery, activation and enforcement evidence.
+
+## Future work
+
+- Establish live Claude Code and Codex runtime discovery, activation and
+  enforcement evidence for supported versions.
+- Revisit Codex standard activation only if Codex gains a native, path-scoped
+  standard mechanism.
+- Add adapters only through the explicit trusted registry and shared lifecycle;
+  downloaded content must not supply executable adapter code.

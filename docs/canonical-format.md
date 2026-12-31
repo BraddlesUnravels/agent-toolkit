@@ -17,11 +17,16 @@ resource bytes.
 
 - Component names use lowercase kebab case and match canonical `id` or skill
   `name` exactly.
-- Principal metadata begins with `---` on line 1 and has no duplicate or unknown
-  fields.
+- Principal metadata is delimited by an exact `---` line on line 1 and another
+  exact `---` line after the YAML. The closing delimiter must be followed by
+  LF, CRLF, or end of file. LF and CRLF are accepted, including a CRLF newline
+  after either delimiter; delimiter indentation, trailing text and a BOM are
+  not accepted. Metadata has no duplicate or unknown fields
+  (`src/compiler/markdown.ts:4-23`, `src/compiler/yaml.ts:136-144`).
 - A component may contain safe supporting resources below its principal file.
-  Resource paths are relative, POSIX-style and cannot contain empty, `.`, `..`,
-  colon, backslash or NUL segments.
+  Resource paths are non-empty and relative, POSIX-style and cannot be
+  absolute or contain an empty, `.`, `..`, colon, backslash or NUL segment
+  (`src/compiler/validate.ts:10-26`).
 - Source symlinks and nested principal files are rejected. IDs are unique within
   each component type and case-colliding names are rejected.
 - Metadata parsing is strict. Markdown bodies are authored content, not an
@@ -137,6 +142,61 @@ The compiler accepts the Agent Skills fields `name`, `description`, `license`,
 `compatibility`, `metadata` and `allowed-tools`. It does not define a second
 toolkit-specific skill schema. `name` matches the directory and skill files and
 supporting resources are copied without byte changes.
+
+`name` and `description` are required non-empty strings. `license`,
+`compatibility` and `allowed-tools` are optional **strings**; `metadata` is an
+optional object whose keys and values are strings, and its values may be empty
+(`src/compiler/metadata.ts:207-251`, `src/compiler/assert.ts:31-42`).
+
+## Minimal valid skill
+
+```yaml
+---
+name: demo
+description: Demonstrate a minimal valid Agent Skill.
+license: MIT
+compatibility: Requires Node.js 24.
+metadata:
+  owner: maintainers
+allowed-tools: Read Grep
+---
+
+# Demo
+
+Use this skill for the documented demo workflow.
+```
+
+## Invalid examples
+
+Only line endings are normalised while parsing the YAML; these invalid inputs
+fail compilation:
+
+```yaml
+---
+name: demo
+description: Demonstrate an invalid field type.
+license: 42
+---
+```
+
+Validator output captured from `compileToolkit()`:
+
+```text
+Invalid string: skills/demo/SKILL.md.license
+```
+
+Placing the following supporting file in the compiled source map traverses out
+of the skill directory:
+
+```text
+skills/demo/../secret.txt
+```
+
+Validator output captured from `compileToolkit()`:
+
+```text
+Unsafe component resource: source/skills/demo/../secret.txt
+```
 
 ## Validation failure behaviour
 

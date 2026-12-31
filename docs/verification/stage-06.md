@@ -141,3 +141,18 @@ For Codex standards, `REFERENCE.md` content is deliberately inactive; any
 
 No remote Git operations, publication, release, or owner-home configuration
 changes were performed.
+
+## Acceptance addendum (recorded in Stage 07)
+
+`CODEX_ACCEPTED_SHA=eeb592a2e6122a98fcfcf175c408c58800cdff6d`
+
+`INTEGRATION_ACCEPTED_SHA=738107e99eaf287600c16c11bce40aca3c2d6ddf`
+
+Separate independent reviewers issued the Codex and integration verdicts in
+the owner's Copilot CLI sessions. The Stage 06 author session was
+`1b7c2d57-31d6-4899-b1f3-8d24d98f0085`. No reviewer record file was committed
+at the time. The owner confirmed Stage 06 complete on 2026-12-31.
+
+This addendum records those later acceptance decisions and supersedes the
+original "Verification pending" statements above. The original text is
+retained as the append-only contemporaneous record.
