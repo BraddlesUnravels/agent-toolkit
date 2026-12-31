@@ -1,6 +1,6 @@
 {
   "name": "agent-toolkit",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "author": "Bradley Laskey, bradley.laskey@gmail.com",
   "private": true,
   "type": "module",
@@ -15,7 +15,6 @@
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "globals": "17.15.1",
-    "husky": "^9.1.7",
     "prettier": "3.10.3",
     "smol-toml": "1.9.1",
     "tsx": "4.23.18",
