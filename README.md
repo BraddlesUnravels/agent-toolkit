@@ -5,27 +5,45 @@ Portable engineering guidance for **GitHub Copilot CLI**, **Claude Code** and
 coding standards. Install at user or repository scope with a standalone
 Node.js script—**no Git clone or npm dependencies required**.
 
-The toolkit aims to improve code quality and agent behaviour without loading every rule into every task. The canonical components compile into native files for each supported harness.
+The toolkit aims to improve code quality and agent behaviour without loading
+every rule into every task. The canonical components compile into native files
+for each supported harness.
 
 ## Quick start (no clone)
 
-Requires Node.js 24 LTS or newer and the selected coding CLI for use after installation. Review the installer before running it. Contributors: see [docs/development.md](docs/development.md); `scripts/install.mjs` is generated from `src/`.
+Requires Node.js 24 LTS or newer and the selected coding CLI for use after
+installation. Review the installer before running it. Contributors: see
+[docs/development.md](docs/development.md); `scripts/install.mjs` is generated
+from `src/`.
 
-Download the installer:
+Download the installer from the current `main` branch:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BraddlesUnravels/agent-toolkit/main/scripts/install.mjs -o install.mjs
 ```
 
-Preview a **personal installation**:
+For a reproducible installation, download the installer pinned to v1.0.0 and
+select the same ref:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BraddlesUnravels/agent-toolkit/v1.0.0/scripts/install.mjs -o install.mjs
+node install.mjs install --scope user --ref v1.0.0
+```
+
+> [!NOTE]
+> The pinned URL and ref become available once the v1.0.0 tag is published.
+
+After downloading a pinned installer, compare its SHA-256 checksum with the
+value published in the v1.0.0 release notes:
+
+```bash
+shasum -a 256 install.mjs
+```
+
+Preview a **personal Copilot installation**, then install:
 
 ```bash
 node install.mjs install --scope user --dry-run
-```
-
-Install:
-
-```bash
 node install.mjs install --scope user
 ```
 
@@ -36,15 +54,45 @@ node install.mjs install --scope project --repo /absolute/path/to/project --dry-
 node install.mjs install --scope project --repo /absolute/path/to/project
 ```
 
-The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_TAG_OR_SHA`. Private repositories are unsupported.
+The standalone installer downloads a GitHub archive for the requested
+repository and ref. It does not execute scripts from that archive. Private
+repositories are unsupported.
 
-`--harness` defaults to `copilot`. Pass `--harness claude-code` for native
-Claude agents, rules and skills. Pass `--harness codex` for Codex custom-agent
-TOML, Agent Skills and standard references. Codex has no native path-glob
-standard equivalent, so a Codex install additionally requires
-`--accept-degraded`; it never modifies `AGENTS.md` automatically.
+`--harness` defaults to `copilot`. Select `claude-code` for native Claude
+agents, rules and skills. Select `codex` for Codex custom-agent TOML, Agent
+Skills and inactive standard references:
 
-Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
+```bash
+node install.mjs install --scope user --harness claude-code
+node install.mjs install --scope user --harness codex --accept-degraded
+```
+
+Codex has no native file-glob standard equivalent, so `--accept-degraded` is
+required. The installer never edits `AGENTS.md`; users opt in to selected
+standard references from that file themselves.
+
+Already cloned the toolkit? Run
+`node scripts/install.mjs install --scope user` from a genuine checkout. The
+installer uses local sources only when required toolkit markers are present.
+
+## Installer version and help
+
+Check the downloaded script itself:
+
+```bash
+node install.mjs --version
+node install.mjs --help
+```
+
+Against the artifact at this documentation base, these began:
+
+```text
+0.5.0
+agent-toolkit installer 0.5.0
+```
+
+The reported value comes from the installer you downloaded; check it rather
+than inferring the version from the source ref.
 
 ## What's included
 
@@ -68,10 +116,9 @@ See [authoring principles](AUTHORING_PRINCIPLES.md), the
 maintenance guidance, not an always-on runtime instruction.
 
 The Application Security Engineer inherits the assessment tools available in
-the selected harness rather than relying on a closed tool allowlist. It must
-report browser-dependent checks as untested when no browser tooling is
-available and must not use inherited write-capable tools to modify the candidate
-application.
+the selected harness rather than relying on a closed tool allowlist. It reports
+browser-dependent checks as untested when no browser tooling is available and
+does not use inherited write-capable tools to modify the candidate application.
 
 ## Installation destinations
 
@@ -90,20 +137,21 @@ equivalent harness roots. It does not overwrite `copilot-instructions.md`,
 `CLAUDE.md`, `AGENTS.md`, `config.toml`, settings, credentials or permission
 configuration.
 
-Avoid installing the same instructions at both user and project scope without reviewing duplication: Copilot can combine applicable instructions from both scopes.
+Avoid installing the same instructions at both user and project scope without
+reviewing duplication.
 
 ## Updates, verification and removal
 
-Rerun the same installation command to fetch the latest toolkit sources:
+Rerun the same installation command to fetch or select updated sources:
 
 ```bash
 node install.mjs install --scope user --dry-run
 node install.mjs install --scope user
 ```
 
-To update the **installer itself**, download `install.mjs` again from `main`. A Git clone is not required.
+To update the standalone **installer itself**, download `install.mjs` again.
 
-Inspect the installed-file status or check integrity:
+Inspect installed-file status or integrity:
 
 ```bash
 node install.mjs status --scope user
@@ -117,42 +165,47 @@ node install.mjs uninstall --scope user --dry-run
 node install.mjs uninstall --scope user
 ```
 
-For project scope, replace `--scope user` with `--scope project --repo /absolute/path/to/project`.
+For project scope, replace `--scope user` with
+`--scope project --repo /absolute/path/to/project`.
 
 ### Safety and ownership
 
-The installer refuses to overwrite existing unmanaged or locally modified files. It records managed destination paths and content hashes in `.agent-toolkit/manifest.json` under the selected Copilot configuration directory. Updates and uninstall operate on tracked files, preserving files owned by someone else. An installation preview does not change files.
+The installer records managed destination paths and content hashes in
+`.agent-toolkit/manifest.json`. There is one manifest per **physical target
+root**; Copilot and Claude Code each have one root at a scope, while Codex uses
+two roots and therefore records two manifests. See the
+[destination details](docs/installation.md#what-gets-installed) before changing
+or restoring any manifest.
 
-The common lifecycle validates explicit target sets before writing and supports
-adapter tests with more than one physical root. It protects `AGENTS.md`,
-`CLAUDE.md`, settings, symlinked managed paths and per-root ownership manifests.
-Interrupted multi-root operations are recoverable on rerun, but are not a global
-filesystem transaction.
+Updates and uninstall operate only on tracked, unmodified files. An
+installation preview does not change files. The installer refuses conflicts,
+has no `--force` flag and protects user-owned files and harness configuration.
 
-The installer checks source frontmatter and managed paths; it does not prove that GitHub Copilot will automatically select or load every component. If a conflicting custom agent or instruction already exists, review it before removing or replacing it. Do not run multiple installers concurrently.
+## Check discovery
 
-## Check discovery in Copilot CLI
+Installation, discovery, activation and enforcement are separate outcomes:
 
-Start a fresh Copilot CLI session after installation and check:
+- **Copilot CLI:** [confirm agents, skills and instructions](docs/installation.md#confirm-discovery-in-copilot-cli). Version 1.0.129 discovery and some activation behaviour were observed.
+- **Claude Code:** [inspect agents, rules, memory and skills](docs/installation.md#confirm-discovery-in-claude-code). Runtime discovery and activation remain **unverified by this project**.
+- **Codex:** [inspect agents, skills and active instructions](docs/installation.md#confirm-discovery-in-codex). Runtime discovery and activation remain **unverified by this project**; standards are inactive references until manual `AGENTS.md` opt-in.
 
-1. `/agent` — the three custom agent profiles.
-2. `/skills list` and `/skills get azure-infrastructure` — skill discovery and locations.
-3. `/instructions` — modular instructions and their applicability.
-
-These checks distinguish *files installed* from *components discovered*. Automatic agent delegation or task-specific instruction activation requires behavioural verification and may depend on the installed Copilot CLI version.
+See the [activation matrix](docs/activation-matrix.md) for the rendered,
+discovered, activated and enforced evidence and limits.
 
 ## Repository guidance
 
 - Source files under `agents/<id>/AGENT.md`, `standards/<id>/STANDARD.md` and
-  `skills/<name>/SKILL.md` are authoritative; do not edit installed copies and
-  expect those edits to persist through updates.
-- Preserve approved component content and avoid adding agents or globally loaded instructions without a clear benefit.
-- See [installation documentation](docs/installation.md) and [activation matrix](docs/activation-matrix.md) for further context. Confirm platform-specific details against your installed Copilot CLI version.
+  `skills/<name>/SKILL.md` are authoritative; do not expect edits to installed
+  copies to persist through updates.
+- Preserve approved component content and avoid adding agents or globally loaded
+  instructions without a clear benefit.
+- See [installation documentation](docs/installation.md) for upgrades,
+  recovery and adapter-specific checks.
 
-**Current support:** GitHub Copilot CLI, Claude Code and OpenAI Codex. Codex
-standard references require manual `AGENTS.md` opt-in and runtime discovery
-remains separately verifiable.
+**Current support:** GitHub Copilot CLI, Claude Code and OpenAI Codex. Claude
+Code and Codex runtime discovery and activation remain unverified; Codex
+standard references require manual `AGENTS.md` opt-in.
 
-## License
+## Licence
 
-Licensed under the [MIT License](LICENCE.md).
+Licensed under the [MIT Licence](LICENCE.md).

@@ -1,6 +1,6 @@
 # GitHub Copilot CLI adapter
 
-**Status:** implemented and preserved by Stage 02.
+**Status:** implemented.
 
 Copilot is the first adapter over `ToolkitIR v1`. The compiler owns canonical
 metadata and the adapter owns Copilot metadata, filenames and paths. See
@@ -47,7 +47,7 @@ instruction is discovered and loaded without a path match by Copilot CLI
 
 ## Compatibility
 
-Stage 01 renders the same 24 Copilot files as baseline
+The adapter renders the same 24 Copilot files as baseline
 `6bfdbadcd5d7b4e0e59ff843f9ba529d1ca2c1e3` byte for byte. There is no ownership
 hash migration. See [the migration map](../canonical-migration.md) for every
 source/output pair and SHA-256.
@@ -62,7 +62,7 @@ The adapter intentionally preserves:
 - Local and public archive sources.
 - One-file `curl` distribution.
 
-Stage 02 wraps the same native bytes in the common
+The adapter wraps the same native bytes in the common
 [`render()` contract](architecture.md). Copilot reports translated/native render
 semantics and explicitly marks runtime discovery, activation and tool
 enforcement as unverified. The compatibility report does not weaken the
@@ -76,7 +76,7 @@ profile is selected as the main session. `include-custom-instructions: true`
 matters for delegated subagents; a directly selected session follows normal
 custom-instruction loading unless the CLI option disables it globally.
 
-## Stage 03 executable evidence
+## Executable evidence
 
 The adapter was checked against GitHub Copilot CLI 1.0.129 on 2026-12-30 with
 Node.js 24.14.1. The probes used isolated `COPILOT_HOME` and repository roots;
@@ -103,7 +103,7 @@ managed files match their owned hashes. It does not prove Copilot discovered a
 component, applied a standard, selected a skill or invoked an agent.
 
 Discovery and model-selection checks remain versioned runtime observations.
-Stage 03 does not claim automatic routing or universal tool enforcement beyond
+This evidence does not claim automatic routing or universal tool enforcement beyond
 the generated Copilot metadata and the recorded CLI 1.0.129 evidence.
 
 `--harness` defaults to `copilot`. Naming `copilot` explicitly is equivalent.
