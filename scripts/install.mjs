@@ -1663,7 +1663,7 @@ async function remoteSource(repo, ref, fetchImpl = globalThis.fetch, timeoutMs =
 }
 
 // src/version.ts
-var INSTALLER_VERSION = true ? "0.5.0" : "0.0.0-dev";
+var INSTALLER_VERSION = true ? "1.0.0" : "0.0.0-dev";
 
 // src/app/acquire.ts
 var DEFAULT_GITHUB = "BraddlesUnravels/agent-toolkit";
