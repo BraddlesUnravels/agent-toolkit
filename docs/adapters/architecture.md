@@ -90,7 +90,7 @@ partial coverage fails before lifecycle planning.
 implement remote adapters, dynamic imports or adapter execution from downloaded
 content.
 
-## First adapter mapping
+## Implemented adapter mappings
 
 | Canonical concept | Copilot output |
 | --- | --- |
@@ -103,9 +103,17 @@ content.
 | Standard path activation | safely quoted `applyTo` with patterns joined in order |
 | Skill component | unchanged `skills/<name>/` tree |
 
-Copilot is the only implemented adapter in Stage 02. Claude Code and Codex are
-selected by `--harness` but report that they are unsupported; the installer
-does not install one or all harnesses implicitly.
+| Canonical concept | Claude Code output |
+| --- | --- |
+| Agent component | `agents/<id>.md` |
+| Agent capabilities | native Claude tool names; inherit mode omits `tools` |
+| Standard | isolated `rules/agent-toolkit/<id>.md` |
+| Path standard | native `paths` frontmatter, without broadening activation |
+| Skill | unchanged `skills/<name>/` tree |
+
+Copilot and Claude Code are implemented in the fixed adapter registry. Codex
+remains unsupported. `--harness` defaults to Copilot and never installs more
+than one harness implicitly.
 
 ## Shared lifecycle
 
@@ -158,8 +166,8 @@ fail if the committed file is not byte-identical to a fresh build.
 
 `tests/architecture.test.ts` enforces these import boundaries, so lifecycle
 never imports an adapter and adapters never touch the filesystem. Relative
-imports are extensionless. A Claude adapter is added by registering it in
-`src/adapters/index.ts`; no lifecycle file changes.
+imports are extensionless. The Claude adapter is registered in `src/adapters/index.ts`; no parallel
+installer or lifecycle implementation is used.
 
 ## Third-party package evaluation
 
@@ -184,7 +192,7 @@ The existing Copilot manifest version 1 and pending journal remain unchanged.
 Generated agent/standard bytes are regression-tested against the historical
 Copilot outputs, and skill bytes remain unchanged.
 
-## Stage 03 handoff contract
+## Adapter handoff contract
 
 The Claude renderer must be a pure trusted module-level function with the same
 contract as `renderCopilot()`: consume only ToolkitIR and explicit context,

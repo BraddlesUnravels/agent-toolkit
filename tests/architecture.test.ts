@@ -147,7 +147,7 @@ test("adapters are filesystem-free and render deterministically from ToolkitIR",
 
 test("harness selection is independent of compilation and rejects unknown harnesses", () => {
   assert.equal(resolveAdapter("copilot").id, "copilot");
-  assert.throws(() => resolveAdapter("claude-code"), /Unsupported harness/);
+  assert.equal(resolveAdapter("claude-code").id, "claude-code");
   assert.throws(() => resolveAdapter("nope"), /Unsupported harness/);
 });
 

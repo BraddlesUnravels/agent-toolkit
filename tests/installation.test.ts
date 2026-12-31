@@ -148,26 +148,13 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
   });
 });
 
-test("harness selection retains Copilot and rejects unimplemented adapters", async () => {
+test("harness selection retains Copilot and Claude Code and rejects Codex", async () => {
   await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const repo = path.join(root, "project");
     await mkdir(repo);
 
-    const explicit = run([
-      "install",
-      "--scope",
-      "project",
-      "--repo",
-      repo,
-      "--harness",
-      "copilot",
-      "--dry-run",
-    ]);
-    assert.equal(explicit.status, 0, explicit.stderr);
-    assert.match(explicit.stdout, /24 change\(s\), 0 conflict\(s\)/);
-
-    for (const harness of ["claude-code", "codex"]) {
-      const unsupported = run([
+    for (const harness of ["copilot", "claude-code"]) {
+      const explicit = run([
         "install",
         "--scope",
         "project",
@@ -177,10 +164,381 @@ test("harness selection retains Copilot and rejects unimplemented adapters", asy
         harness,
         "--dry-run",
       ]);
-      assert.equal(unsupported.status, 1);
-      assert.match(unsupported.stderr, /Unsupported harness/);
-      assert.match(unsupported.stderr, /Stage 02 implements only copilot/);
+      assert.equal(explicit.status, 0, explicit.stderr);
+      assert.match(explicit.stdout, /24 change\(s\), 0 conflict\(s\)/);
     }
+
+    const unsupported = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--dry-run",
+    ]);
+    assert.equal(unsupported.status, 1);
+    assert.match(unsupported.stderr, /Unsupported harness/);
+    assert.match(unsupported.stderr, /copilot and claude-code/);
+  });
+});
+
+test("Claude Code project lifecycle uses native paths and preserves unrelated files", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-project-", async (root) => {
+    const repo = path.join(root, "project");
+    const target = path.join(repo, ".claude");
+    const unrelated = path.join(target, "custom-rule.md");
+    await mkdir(path.join(target, "rules"), { recursive: true });
+    await writeFile(unrelated, "unrelated\n");
+
+    const preview = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+      "--dry-run",
+    ]);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.match(preview.stdout, /24 change\(s\), 0 conflict\(s\)/);
+    assert.equal(await exists(path.join(target, "agents")), false);
+
+    const installed = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.match(installed.stdout, /claude-code discovery separately/);
+    assert.equal(
+      await exists(path.join(target, "agents/coordinator.md")),
+      true,
+    );
+    assert.equal(
+      await exists(path.join(target, "rules/agent-toolkit/typescript.md")),
+      true,
+    );
+    assert.equal(
+      await exists(path.join(target, "skills/architecture-readiness/SKILL.md")),
+      true,
+    );
+    assert.equal(await exists(path.join(repo, "CLAUDE.md")), false);
+    assert.equal(await exists(path.join(repo, "AGENTS.md")), false);
+    assert.equal(await exists(path.join(target, "settings.json")), false);
+
+    const repeat = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(repeat.status, 0, repeat.stderr);
+    assert.match(repeat.stdout, /0 change\(s\), 0 conflict\(s\)/);
+
+    const verify = run([
+      "verify",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(verify.status, 0, verify.stderr);
+
+    const removed = run([
+      "uninstall",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(await readFile(unrelated, "utf8"), "unrelated\n");
+    assert.equal(
+      await exists(path.join(target, "agents/coordinator.md")),
+      false,
+    );
+  });
+});
+
+test("Claude Code user lifecycle respects CLAUDE_CONFIG_DIR", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-user-", async (root) => {
+    const config = path.join(root, "config");
+    const copilot = path.join(root, "copilot");
+    const unrelated = path.join(config, "agents/custom.md");
+    const env = {
+      CLAUDE_CONFIG_DIR: config,
+      COPILOT_HOME: copilot,
+    };
+    await mkdir(path.dirname(unrelated), { recursive: true });
+    await writeFile(unrelated, "user owned\n");
+
+    const installed = run(
+      ["install", "--scope", "user", "--harness", "claude-code"],
+      { env },
+    );
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.match(installed.stdout, new RegExp(config));
+    assert.equal(Object.keys((await readManifest(config)).files).length, 24);
+    assert.equal(
+      run(["verify", "--scope", "user", "--harness", "claude-code"], {
+        env,
+      }).status,
+      0,
+    );
+
+    const removed = run(
+      ["uninstall", "--scope", "user", "--harness", "claude-code"],
+      { env },
+    );
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(await readFile(unrelated, "utf8"), "user owned\n");
+  });
+});
+
+test("Claude Code refuses unmanaged native agent name collisions", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-collision-", async (root) => {
+    const repo = path.join(root, "project");
+    const collision = path.join(repo, ".claude/agents/custom-reviewer.md");
+    await mkdir(path.dirname(collision), { recursive: true });
+    await writeFile(
+      collision,
+      '---\r\nname: "Independent-Reviewer" # existing agent\r\ndescription: User-owned reviewer\r\n---\r\n\r\n# Custom\r\n',
+    );
+
+    const result = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Native name collision/);
+    assert.equal(
+      await exists(path.join(repo, ".claude/agents/independent-reviewer.md")),
+      false,
+    );
+
+    await writeFile(
+      collision,
+      `---
+name:
+  independent-reviewer
+description: User-owned reviewer
+---
+
+# Custom
+`,
+    );
+    const continued = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(continued.status, 1);
+    assert.match(continued.stderr, /Native name collision/);
+
+    for (const scalar of [
+      '  "independent-reviewer"',
+      "  >-\n    independent-reviewer",
+      "  *agent",
+    ]) {
+      await writeFile(
+        collision,
+        `---
+name:
+${scalar}
+description: User-owned reviewer
+---
+`,
+      );
+      const unsupported = run([
+        "install",
+        "--scope",
+        "project",
+        "--repo",
+        repo,
+        "--harness",
+        "claude-code",
+      ]);
+      assert.equal(unsupported.status, 1);
+      assert.match(
+        unsupported.stderr,
+        /Cannot parse native name frontmatter scalar/,
+      );
+    }
+
+    for (const scalar of ["*agent", "!!str independent-reviewer"]) {
+      await writeFile(
+        collision,
+        `---
+base: &agent independent-reviewer
+name: ${scalar}
+description: User-owned reviewer
+---
+`,
+      );
+      const unsupported = run([
+        "install",
+        "--scope",
+        "project",
+        "--repo",
+        repo,
+        "--harness",
+        "claude-code",
+      ]);
+      assert.equal(unsupported.status, 1);
+      assert.match(
+        unsupported.stderr,
+        /Cannot parse native name frontmatter scalar/,
+      );
+    }
+
+    for (const frontmatter of [
+      "base: &agent { name: independent-reviewer }\n<<: *agent",
+      '{ "name": "independent-reviewer" }',
+    ]) {
+      await writeFile(
+        collision,
+        `---
+${frontmatter}
+description: User-owned reviewer
+---
+`,
+      );
+      const unsupported = run([
+        "install",
+        "--scope",
+        "project",
+        "--repo",
+        repo,
+        "--harness",
+        "claude-code",
+      ]);
+      assert.equal(unsupported.status, 1);
+      assert.match(
+        unsupported.stderr,
+        /Cannot parse native name frontmatter structure/,
+      );
+    }
+
+    await writeFile(
+      collision,
+      `---
+  name: independent-reviewer
+  description: User-owned reviewer
+---
+`,
+    );
+    const indentedKey = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(indentedKey.status, 1);
+    assert.match(indentedKey.stderr, /Native name collision/);
+  });
+});
+
+test("Claude Code project lifecycle refuses managed-path and symlink tampering and recovers journals", async () => {
+  await withTemporaryRoot("agent-toolkit-claude-safety-", async (root) => {
+    const repo = path.join(root, "project");
+    await mkdir(repo);
+    const args = [
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "claude-code",
+    ];
+
+    assert.equal(run(["install", ...args]).status, 0);
+    assert.match(run(["status", ...args]).stdout, /^OK\s+/m);
+
+    const target = path.join(repo, ".claude");
+    const managed = path.join(target, "agents/coordinator.md");
+    const original = await readFile(managed);
+    await writeFile(managed, "local modification\n");
+    const modified = run(["install", ...args]);
+    assert.equal(modified.status, 1);
+    assert.match(modified.stderr, /modified since installation/);
+    assert.equal(await readFile(managed, "utf8"), "local modification\n");
+    await writeFile(managed, original);
+
+    const manifest = await readManifest(target);
+    const selectedPath = Object.keys(manifest.files)[0];
+    const selectedHash = manifest.files[selectedPath];
+    manifest.pending = {
+      action: "write",
+      path: selectedPath,
+      before: selectedHash,
+      after: selectedHash,
+    };
+    await writeFile(
+      path.join(target, ".agent-toolkit/manifest.json"),
+      JSON.stringify(manifest, null, 2) + "\n",
+    );
+    assert.equal(run(["install", ...args, "--dry-run"]).status, 1);
+    assert.equal(run(["install", ...args]).status, 0);
+    assert.equal((await readManifest(target)).pending, null);
+
+    const unmanagedRepo = path.join(root, "unmanaged");
+    const unmanaged = path.join(unmanagedRepo, ".claude/agents/coordinator.md");
+    await mkdir(path.dirname(unmanaged), { recursive: true });
+    await writeFile(unmanaged, "unmanaged\n");
+    const unmanagedResult = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      unmanagedRepo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(unmanagedResult.status, 1);
+    assert.match(unmanagedResult.stderr, /existing unmanaged file/);
+
+    const blockedRepo = path.join(root, "blocked");
+    const external = path.join(root, "external");
+    await mkdir(path.join(blockedRepo, ".claude"), { recursive: true });
+    await mkdir(external);
+    await symlink(external, path.join(blockedRepo, ".claude/skills"));
+    const blocked = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      blockedRepo,
+      "--harness",
+      "claude-code",
+    ]);
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /Symlink inside destination/);
   });
 });
 

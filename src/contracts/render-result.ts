@@ -78,6 +78,36 @@ export function validateRenderResult(
       managedPath(protectedPath);
     }
 
+    if (
+      target.identityClaims !== undefined &&
+      (!Array.isArray(target.identityClaims) ||
+        target.identityClaims.some(
+          (claim) =>
+            !isRecord(claim) ||
+            typeof claim.directory !== "string" ||
+            !claim.directory.endsWith("/") ||
+            typeof claim.field !== "string" ||
+            !claim.field ||
+            !Array.isArray(claim.extensions) ||
+            !claim.extensions.length ||
+            claim.extensions.some(
+              (extension) =>
+                typeof extension !== "string" || !extension.startsWith("."),
+            ) ||
+            !Array.isArray(claim.values) ||
+            !claim.values.length ||
+            claim.values.some((value) => typeof value !== "string" || !value),
+        ))
+    ) {
+      throw Error("Invalid rendered identity claims");
+    }
+
+    for (const claim of (target.identityClaims ?? []) as Array<{
+      directory: string;
+    }>) {
+      managedPath(claim.directory.slice(0, -1));
+    }
+
     if (targetIds.has(target.id)) {
       throw Error(`Duplicate rendered target ID: ${target.id}`);
     }

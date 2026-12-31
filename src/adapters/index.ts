@@ -4,9 +4,11 @@ import type {
   RenderResult,
   ToolkitIR,
 } from "../contracts/types";
+import { claudeCodeAdapter } from "./claude-code/index";
 import { copilotAdapter } from "./copilot/index";
 
 const ADAPTERS = new Map<string, HarnessAdapter>([
+  [claudeCodeAdapter.id, claudeCodeAdapter],
   [copilotAdapter.id, copilotAdapter],
 ]);
 
@@ -21,8 +23,8 @@ export function resolveAdapter(harness = "copilot"): HarnessAdapter {
 
   if (!adapter) {
     throw Error(
-      `Unsupported harness "${harness}"; Stage 02 implements only ` +
-        "copilot (claude-code and codex remain Stage 03/04 work)",
+      `Unsupported harness "${harness}"; implemented harnesses are ` +
+        "copilot and claude-code",
     );
   }
 

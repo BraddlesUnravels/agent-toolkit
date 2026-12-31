@@ -181,10 +181,9 @@ test("the pure adapter result separates targets, resources and compatibility pha
         report.phase === "enforce",
     ),
   );
-  assert.throws(
-    () => render(ir, { harness: "claude-code" }),
-    /Unsupported harness "claude-code"/,
-  );
+  const claude = render(ir, { harness: "claude-code" });
+  validateRenderResult(claude);
+  assert.equal(claude.targets[0].files.size, 24);
 });
 
 test("the compatibility evidence map covers every component and semantic phase", async () => {

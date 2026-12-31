@@ -92,6 +92,12 @@ export interface RenderTarget {
   files: Map<string, Buffer>;
   resources: Set<string>;
   protectedPaths?: string[];
+  identityClaims?: Array<{
+    directory: string;
+    field: string;
+    extensions: string[];
+    values: string[];
+  }>;
 }
 
 export interface RenderResult {
@@ -161,6 +167,7 @@ export interface HarnessAdapter {
   locateRoot(request: RootRequest): {
     root: string;
     requiredDirectory?: string;
+    conflictingRoots?: string[];
   };
   render(ir: ToolkitIR, context?: RenderContext): RenderResult;
 }

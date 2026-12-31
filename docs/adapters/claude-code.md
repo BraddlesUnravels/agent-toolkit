@@ -1,4 +1,35 @@
-# Claude Code adapter: design and implementation plan
+# Claude Code adapter
+
+**Status:** implemented over `ToolkitIR v1`.
+
+Current native mapping:
+
+| Canonical component | Claude Code output |
+| --- | --- |
+| Agent | `.claude/agents/<id>.md` |
+| Standard | `.claude/rules/agent-toolkit/<id>.md` |
+| Skill | `.claude/skills/<name>/SKILL.md` and unchanged resources |
+
+Project roots are `<repo>/.claude`. User roots are `CLAUDE_CONFIG_DIR`, when
+absolute, or `~/.claude`. The renderer is pure and uses the shared lifecycle,
+so it never edits `CLAUDE.md`, `AGENTS.md`, settings, credentials or
+permissions.
+
+Canonical path activation remains path-scoped, including the broad `**`
+pattern. Global standards omit `paths` frontmatter and load unconditionally.
+Agents use the canonical ID as the Claude native name. Allowlisted capabilities
+map to documented Claude tools; inherited tools omit `tools`. Unsupported
+invocation restrictions, inheritance exclusions, representability failures and
+agent or standard supporting resources that cannot retain principal-relative
+references block installation as required unsupported semantics. Skill
+resources remain native because their principal and resource tree retain the
+same relative layout. File generation and lifecycle verification do not prove
+runtime discovery, activation or enforcement.
+
+The sections below retain the original Stage 04 research and rationale for
+reference. Some proposed transformations in that historical plan were
+deliberately superseded by the canonical Stage 03 contract, notably treating
+canonical `**` as launch-time/global activation.
 
 > [!NOTE]
 > This is a historical, unimplemented design. Its references to Copilot-native
