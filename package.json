@@ -1,6 +1,7 @@
 {
   "name": "agent-toolkit",
   "version": "1.0.0",
+  "init-release-date": "2026-12-31",
   "author": "Bradley Laskey, bradley.laskey@gmail.com",
   "private": true,
   "type": "module",
