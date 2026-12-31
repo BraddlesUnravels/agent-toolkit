@@ -148,7 +148,7 @@ test("project lifecycle preserves managed paths, idempotence and recovery", asyn
   });
 });
 
-test("harness selection retains Copilot and Claude Code and rejects Codex", async () => {
+test("should select every supported harness without changing the default", async () => {
   await withTemporaryRoot("agent-toolkit-test-", async (root) => {
     const repo = path.join(root, "project");
     await mkdir(repo);
@@ -168,7 +168,7 @@ test("harness selection retains Copilot and Claude Code and rejects Codex", asyn
       assert.match(explicit.stdout, /24 change\(s\), 0 conflict\(s\)/);
     }
 
-    const unsupported = run([
+    const degraded = run([
       "install",
       "--scope",
       "project",
@@ -178,9 +178,24 @@ test("harness selection retains Copilot and Claude Code and rejects Codex", asyn
       "codex",
       "--dry-run",
     ]);
-    assert.equal(unsupported.status, 1);
-    assert.match(unsupported.stderr, /Unsupported harness/);
-    assert.match(unsupported.stderr, /copilot and claude-code/);
+    assert.equal(degraded.status, 1);
+    assert.match(degraded.stderr, /--accept-degraded/);
+    assert.equal(await exists(path.join(repo, ".codex")), false);
+    assert.equal(await exists(path.join(repo, ".agents")), false);
+
+    const acknowledged = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--accept-degraded",
+      "--dry-run",
+    ]);
+    assert.equal(acknowledged.status, 0, acknowledged.stderr);
+    assert.match(acknowledged.stdout, /25 change\(s\), 0 conflict\(s\)/);
   });
 });
 
@@ -306,6 +321,186 @@ test("Claude Code user lifecycle respects CLAUDE_CONFIG_DIR", async () => {
     );
     assert.equal(removed.status, 0, removed.stderr);
     assert.equal(await readFile(unrelated, "utf8"), "user owned\n");
+  });
+});
+
+test("should keep the Codex project lifecycle symmetric across both roots", async () => {
+  await withTemporaryRoot("agent-toolkit-codex-project-", async (root) => {
+    const repo = path.join(root, "project");
+    const codexRoot = path.join(repo, ".codex");
+    const skillsRoot = path.join(repo, ".agents");
+    const agentsFile = path.join(codexRoot, "AGENTS.md");
+    const config = path.join(codexRoot, "config.toml");
+    await mkdir(codexRoot, { recursive: true });
+    await writeFile(agentsFile, "user owned project guidance\n");
+    await writeFile(config, "[features]\nomit_skill_descriptions = true\n");
+
+    const blocked = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--dry-run",
+    ]);
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /--accept-degraded/);
+    assert.equal(await exists(skillsRoot), false);
+    assert.equal(await exists(path.join(codexRoot, "agent-toolkit")), false);
+
+    const preview = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--accept-degraded",
+      "--dry-run",
+    ]);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.match(preview.stdout, /Target \[codex-skills\]:/);
+    assert.match(preview.stdout, /Target \[codex-home\]:/);
+    assert.match(preview.stdout, /25 change\(s\), 0 conflict\(s\)/);
+    assert.equal(await exists(skillsRoot), false);
+
+    const installed = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--accept-degraded",
+    ]);
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.match(installed.stderr, /Codex standard files are references only/);
+    assert.equal(Object.keys((await readManifest(skillsRoot)).files).length, 6);
+    assert.equal(Object.keys((await readManifest(codexRoot)).files).length, 19);
+    assert.equal(
+      await readFile(agentsFile, "utf8"),
+      "user owned project guidance\n",
+    );
+    assert.equal(
+      await readFile(config, "utf8"),
+      "[features]\nomit_skill_descriptions = true\n",
+    );
+    assert.equal(
+      await exists(
+        path.join(codexRoot, "agent-toolkit/standards/typescript/REFERENCE.md"),
+      ),
+      true,
+    );
+    assert.equal(
+      await exists(path.join(skillsRoot, "skills/database-change/SKILL.md")),
+      true,
+    );
+
+    for (const command of ["status", "verify"]) {
+      const result = run([
+        command,
+        "--scope",
+        "project",
+        "--repo",
+        repo,
+        "--harness",
+        "codex",
+      ]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Target \[codex-skills\]:/);
+      assert.match(result.stdout, /Target \[codex-home\]:/);
+    }
+
+    const repeated = run([
+      "install",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+      "--accept-degraded",
+    ]);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.match(repeated.stdout, /0 change\(s\), 0 conflict\(s\)/);
+
+    const removed = run([
+      "uninstall",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+    ]);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(await exists(skillsRoot), true);
+    assert.equal(await exists(path.join(skillsRoot, ".agent-toolkit")), false);
+    assert.equal(await exists(path.join(codexRoot, ".agent-toolkit")), false);
+    assert.equal(
+      await readFile(agentsFile, "utf8"),
+      "user owned project guidance\n",
+    );
+    assert.equal(
+      await readFile(config, "utf8"),
+      "[features]\nomit_skill_descriptions = true\n",
+    );
+
+    const repeatedRemoval = run([
+      "uninstall",
+      "--scope",
+      "project",
+      "--repo",
+      repo,
+      "--harness",
+      "codex",
+    ]);
+    assert.equal(repeatedRemoval.status, 0, repeatedRemoval.stderr);
+  });
+});
+
+test("should keep Codex user agents and skills in distinct configured roots", async () => {
+  await withTemporaryRoot("agent-toolkit-codex-user-", async (root) => {
+    const home = path.join(root, "home");
+    const codexHome = path.join(root, "codex");
+    const copilotHome = path.join(root, "copilot");
+    const agentsFile = path.join(codexHome, "AGENTS.md");
+    await mkdir(codexHome, { recursive: true });
+    await mkdir(home, { recursive: true });
+    await writeFile(agentsFile, "personal guidance\n");
+    const env = {
+      HOME: home,
+      CODEX_HOME: codexHome,
+      COPILOT_HOME: copilotHome,
+    };
+
+    const installed = run(
+      ["install", "--scope", "user", "--harness", "codex", "--accept-degraded"],
+      { env },
+    );
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.equal(await readFile(agentsFile, "utf8"), "personal guidance\n");
+    assert.equal(
+      Object.keys((await readManifest(path.join(home, ".agents"))).files)
+        .length,
+      6,
+    );
+    assert.equal(Object.keys((await readManifest(codexHome)).files).length, 19);
+    assert.equal(
+      run(["verify", "--scope", "user", "--harness", "codex"], { env }).status,
+      0,
+    );
+
+    const removed = run(
+      ["uninstall", "--scope", "user", "--harness", "codex"],
+      { env },
+    );
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal(await readFile(agentsFile, "utf8"), "personal guidance\n");
   });
 });
 

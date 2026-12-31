@@ -6,7 +6,7 @@ import { renderSource } from "../app/prepare";
 import { executeLifecycle } from "../lifecycle/execute";
 import { help, parseArgs } from "./args";
 import { presentReport } from "./report";
-import { resolveTargetRoot } from "./target-root";
+import { resolveTargetRoots } from "./target-root";
 
 /**
  * Run the installer CLI. All process-level inputs and outputs are injected so
@@ -42,11 +42,11 @@ export async function runCli(
   }
 
   const adapter = resolveAdapter(options.harness);
-  const root = await resolveTargetRoot(adapter, options, {
+  const targetLocations = await resolveTargetRoots(adapter, options, {
     env,
     homeDirectory,
   });
-  let rendered = emptyRenderResult(adapter.id, root);
+  let rendered = emptyRenderResult(adapter.id, targetLocations);
 
   if (options.command === "install") {
     const { source, description } = await acquireSource(options, {
@@ -54,7 +54,10 @@ export async function runCli(
       fetchImpl,
     });
 
-    rendered = renderSource(source, { harness: adapter.id, root });
+    rendered = renderSource(source, {
+      harness: adapter.id,
+      targetLocations,
+    });
     for (const diagnostic of rendered.diagnostics ?? []) {
       error(`DIAGNOSTIC ${diagnostic}`);
     }

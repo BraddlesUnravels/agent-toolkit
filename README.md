@@ -1,6 +1,9 @@
 # Agent Toolkit — Coding Agents, Skills & Standards
 
-Portable engineering guidance for **GitHub Copilot CLI** and **Claude Code**: custom coding agents, on-demand agent skills and modular coding standards. Install at user or repository scope with a standalone Node.js script—**no Git clone or npm dependencies required**.
+Portable engineering guidance for **GitHub Copilot CLI**, **Claude Code** and
+**OpenAI Codex**: custom coding agents, on-demand agent skills and modular
+coding standards. Install at user or repository scope with a standalone
+Node.js script—**no Git clone or npm dependencies required**.
 
 The toolkit aims to improve code quality and agent behaviour without loading every rule into every task. The canonical components compile into native files for each supported harness.
 
@@ -36,8 +39,10 @@ node install.mjs install --scope project --repo /absolute/path/to/project
 The standalone installer downloads the current `main` branch of this public repository and selects only the supported toolkit files for installation. It does **not** require a release tag or a manually maintained commit SHA. To choose another source repository or revision, use `--github OWNER/REPO` and/or `--ref BRANCH_TAG_OR_SHA`. Private repositories are unsupported.
 
 `--harness` defaults to `copilot`. Pass `--harness claude-code` for native
-Claude agents, rules and skills. Selecting `codex` reports an unsupported
-adapter and makes no changes.
+Claude agents, rules and skills. Pass `--harness codex` for Codex custom-agent
+TOML, Agent Skills and standard references. Codex has no native path-glob
+standard equivalent, so a Codex install additionally requires
+`--accept-degraded`; it never modifies `AGENTS.md` automatically.
 
 Already cloned the toolkit? Run `node scripts/install.mjs install --scope user` from your checkout; the installer uses the local sources when available.
 
@@ -76,11 +81,14 @@ application.
 | Copilot project | `.github/agents/` | `.github/skills/` | `.github/instructions/` |
 | Claude Code user | `~/.claude/agents/` | `~/.claude/skills/` | `~/.claude/rules/agent-toolkit/` |
 | Claude Code project | `.claude/agents/` | `.claude/skills/` | `.claude/rules/agent-toolkit/` |
+| Codex user | `$CODEX_HOME/agents/` | `~/.agents/skills/` | `$CODEX_HOME/agent-toolkit/` references |
+| Codex project | `.codex/agents/` | `.agents/skills/` | `.codex/agent-toolkit/` references |
 
-The installer respects `COPILOT_HOME` and `CLAUDE_CONFIG_DIR` and follows a
-symlinked configuration root to its physical directory. It refuses equivalent
-Copilot and Claude user roots. It does not overwrite `copilot-instructions.md`,
-`CLAUDE.md`, `AGENTS.md`, settings, credentials or permission configuration.
+The installer respects `COPILOT_HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` and
+follows a symlinked configuration root to its physical directory. It refuses
+equivalent harness roots. It does not overwrite `copilot-instructions.md`,
+`CLAUDE.md`, `AGENTS.md`, `config.toml`, settings, credentials or permission
+configuration.
 
 Avoid installing the same instructions at both user and project scope without reviewing duplication: Copilot can combine applicable instructions from both scopes.
 
@@ -141,8 +149,9 @@ These checks distinguish *files installed* from *components discovered*. Automat
 - Preserve approved component content and avoid adding agents or globally loaded instructions without a clear benefit.
 - See [installation documentation](docs/installation.md) and [activation matrix](docs/activation-matrix.md) for further context. Confirm platform-specific details against your installed Copilot CLI version.
 
-**Current support:** GitHub Copilot CLI. This is not a general-purpose agent
-runtime or a prepackaged installer for Claude Code or Codex.
+**Current support:** GitHub Copilot CLI, Claude Code and OpenAI Codex. Codex
+standard references require manual `AGENTS.md` opt-in and runtime discovery
+remains separately verifiable.
 
 ## License
 

@@ -401,16 +401,21 @@ function renderClaudeCode(ir, context = {}) {
       resources.add(name);
     }
   }
+  const location2 = context.targetLocations?.[0];
   return {
     harness: "claude-code",
     targets: [
       {
-        id: context.targetId ?? "claude-code",
-        root: context.root ?? ".",
-        allowedPaths: [...context.allowedPaths ?? CLAUDE_CODE_ALLOWED_PATHS],
+        id: location2?.id ?? context.targetId ?? "claude-code",
+        root: location2?.root ?? context.root ?? ".",
+        allowedPaths: [
+          ...location2?.allowedPaths ?? context.allowedPaths ?? CLAUDE_CODE_ALLOWED_PATHS
+        ],
         files,
         resources,
-        protectedPaths: [...context.protectedPaths ?? []],
+        protectedPaths: [
+          ...location2?.protectedPaths ?? context.protectedPaths ?? []
+        ],
         identityClaims: [
           {
             directory: "agents/",
@@ -429,12 +434,445 @@ function renderClaudeCode(ir, context = {}) {
 var claudeCodeAdapter = {
   id: "claude-code",
   allowedPaths: CLAUDE_CODE_ALLOWED_PATHS,
-  locateRoot: locateClaudeCodeRoot,
+  locateTargets: (request) => [
+    {
+      id: "claude-code",
+      allowedPaths: CLAUDE_CODE_ALLOWED_PATHS,
+      ...locateClaudeCodeRoot(request)
+    }
+  ],
   render: renderClaudeCode
 };
 
-// src/adapters/copilot/location.ts
+// src/adapters/codex/compatibility.ts
+function compatibility2(reports, component, feature, state, phase, {
+  required = false,
+  acknowledgement = "not-required",
+  detail
+}) {
+  reports.push({
+    component: { ...component },
+    feature,
+    state,
+    phase,
+    required,
+    acknowledgement,
+    detail
+  });
+}
+function codexCompatibility(ir) {
+  const reports = [];
+  for (const agent of ir.agents) {
+    const component = { kind: "agent", id: agent.id };
+    compatibility2(
+      reports,
+      component,
+      "agent-definition",
+      "translated",
+      "render",
+      {
+        required: true,
+        detail: "The canonical ID, description and body are safely serialized as Codex custom-agent TOML."
+      }
+    );
+    const hasResources = agent.resources.length > 0;
+    compatibility2(
+      reports,
+      component,
+      "supporting-resources",
+      hasResources ? "unsupported" : "native",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: hasResources ? "A TOML custom agent has no principal-relative resource directory contract equivalent to the canonical AGENT.md directory." : "This agent has no supporting resources requiring principal-relative resolution."
+      }
+    );
+    compatibility2(
+      reports,
+      component,
+      "tool-policy",
+      agent.tools.mode === "inherit" ? "translated" : "degraded",
+      "render",
+      {
+        required: true,
+        acknowledgement: agent.tools.mode === "inherit" ? "not-required" : "permitted",
+        detail: agent.tools.mode === "inherit" ? "No per-agent feature flags are emitted; the Codex agent inherits the parent tool surface." : "Codex does not faithfully map the neutral capability allowlist. No restriction is claimed; the agent inherits parent sandbox, approvals and tools."
+      }
+    );
+    const invocationSupported = agent.invocation.automatic && agent.invocation.explicit;
+    compatibility2(
+      reports,
+      component,
+      "invocation-policy",
+      invocationSupported ? "translated" : "unsupported",
+      "render",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: invocationSupported ? "A discovered Codex custom agent is eligible for explicit delegation and instruction-driven automatic delegation; selection remains model-dependent." : "Codex custom-agent metadata cannot independently disable explicit or automatic delegation."
+      }
+    );
+    compatibility2(
+      reports,
+      component,
+      "instruction-inheritance",
+      agent.instructions.inherit ? "unverified" : "unsupported",
+      "activate",
+      {
+        required: true,
+        acknowledgement: "forbidden",
+        detail: agent.instructions.inherit ? "The custom agent definition is configured to inherit the session, but project instruction inheritance into delegated context requires runtime evidence." : "Codex exposes no faithful per-agent switch that disables normal instruction inheritance."
+      }
+    );
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
+      detail: "Rendered TOML placement does not prove Codex discovered the custom agent."
+    });
+    compatibility2(reports, component, "invocation", "unverified", "activate", {
+      detail: "Explicit delegation is supported; actual automatic selection remains task- and model-dependent."
+    });
+    compatibility2(
+      reports,
+      component,
+      "tool-enforcement",
+      "unverified",
+      "enforce",
+      {
+        detail: "Parent sandbox and approval policy govern custom agents; agent prose and TOML metadata are not a security boundary."
+      }
+    );
+  }
+  for (const standard of ir.standards) {
+    const component = { kind: "standard", id: standard.id };
+    compatibility2(
+      reports,
+      component,
+      "standard-definition",
+      "native",
+      "render",
+      {
+        required: true,
+        detail: "The canonical standard principal and resources are copied byte-for-byte into an adapter-owned reference tree."
+      }
+    );
+    compatibility2(
+      reports,
+      component,
+      "supporting-resources",
+      "native",
+      "render",
+      {
+        required: true,
+        detail: "Supporting standard resources remain relative to the copied principal."
+      }
+    );
+    compatibility2(
+      reports,
+      component,
+      "path-activation",
+      "degraded",
+      "activate",
+      {
+        required: true,
+        acknowledgement: "permitted",
+        detail: standard.activation.kind === "global" ? "Global intent is documented in the index, but Codex does not automatically activate the non-executable reference; manual AGENTS.md wiring is required." : "The canonical glob list is preserved in a reference index, but Codex has no equivalent path matcher; manual AGENTS.md wiring is required and may broaden the scope."
+      }
+    );
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
+      detail: "The reference tree is not a native Codex instruction discovery source."
+    });
+  }
+  for (const skill of ir.skills) {
+    const component = { kind: "skill", id: skill.name };
+    compatibility2(reports, component, "skill-definition", "native", "render", {
+      required: true,
+      detail: "The SKILL.md principal and nested resources are copied byte-for-byte into a documented Codex skill root."
+    });
+    compatibility2(reports, component, "discovery", "unverified", "discover", {
+      detail: "Filesystem output does not prove Codex discovered the skill or how duplicate names resolve."
+    });
+    compatibility2(reports, component, "selection", "unverified", "activate", {
+      detail: "Explicit $name or /skills selection is native; implicit selection remains model- and context-dependent."
+    });
+  }
+  return reports;
+}
+function codexCoverage(ir) {
+  return codexCompatibility(ir).map((report) => ({
+    component: { ...report.component },
+    feature: report.feature,
+    phase: report.phase,
+    required: report.required,
+    acknowledgement: report.acknowledgement
+  })).reduce((coverage, entry) => {
+    const existing = coverage.find(
+      (item) => item.component.kind === entry.component.kind && item.component.id === entry.component.id
+    );
+    const feature = {
+      feature: entry.feature,
+      phase: entry.phase,
+      required: entry.required,
+      acknowledgement: entry.acknowledgement
+    };
+    if (existing) existing.features.push(feature);
+    else coverage.push({ component: entry.component, features: [feature] });
+    return coverage;
+  }, []);
+}
+function codexActivationRequirements(ir) {
+  return [
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "discovery",
+      detail: "Start a fresh Codex session in a trusted project when applicable and inspect custom-agent discovery."
+    })),
+    ...ir.agents.map((agent) => ({
+      component: { kind: "agent", id: agent.id },
+      requirement: "activation",
+      detail: "Delegate to the agent explicitly and separately test instruction-driven automatic delegation."
+    })),
+    ...ir.standards.map((standard) => ({
+      component: { kind: "standard", id: standard.id },
+      requirement: "activation",
+      detail: "The reference and index are not automatically active. Manually copy applicable instruction text into an owned AGENTS.md and verify the directory scope."
+    })),
+    ...ir.skills.map((skill) => ({
+      component: { kind: "skill", id: skill.name },
+      requirement: "activation",
+      detail: "Invoke the skill explicitly and separately observe model selection for a relevant task; account for duplicate skill names."
+    }))
+  ];
+}
+
+// src/adapters/codex/location.ts
 import path2 from "node:path";
+var CODEX_AGENT_ALLOWED_PATHS = ["agents/", "agent-toolkit/"];
+var CODEX_SKILL_ALLOWED_PATHS = ["skills/"];
+function codexHome(env, homeDirectory) {
+  const root = env.CODEX_HOME || path2.join(homeDirectory, ".codex");
+  if (!path2.isAbsolute(root)) {
+    throw Error("CODEX_HOME must be an absolute path");
+  }
+  return root;
+}
+function locateCodexTargets({
+  scope,
+  repo,
+  env,
+  homeDirectory
+}) {
+  const repository = path2.resolve(repo ?? "");
+  const codexRoot = scope === "project" ? path2.join(repository, ".codex") : codexHome(env, homeDirectory);
+  const skillsRoot = scope === "project" ? path2.join(repository, ".agents") : path2.join(homeDirectory, ".agents");
+  const configuredCopilotRoot = scope === "user" ? env.COPILOT_HOME ?? path2.join(homeDirectory, ".copilot") : void 0;
+  const conflictingRoots = configuredCopilotRoot && path2.isAbsolute(configuredCopilotRoot) ? [configuredCopilotRoot] : [];
+  const requiredDirectory = scope === "project" ? repository : void 0;
+  return [
+    {
+      id: "codex-skills",
+      root: skillsRoot,
+      allowedPaths: CODEX_SKILL_ALLOWED_PATHS,
+      requiredDirectory,
+      conflictingRoots
+    },
+    {
+      id: "codex-home",
+      root: codexRoot,
+      allowedPaths: CODEX_AGENT_ALLOWED_PATHS,
+      protectedPaths: [
+        "AGENTS.md",
+        "AGENTS.override.md",
+        "config.toml",
+        "rules"
+      ],
+      requiredDirectory,
+      conflictingRoots
+    }
+  ];
+}
+
+// src/adapters/codex/native.ts
+function tomlBasicString(value) {
+  let serialized = '"';
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === void 0) continue;
+    if (character === '"') serialized += '\\"';
+    else if (character === "\\") serialized += "\\\\";
+    else if (character === "\b") serialized += "\\b";
+    else if (character === "	") serialized += "\\t";
+    else if (character === "\n") serialized += "\\n";
+    else if (character === "\f") serialized += "\\f";
+    else if (character === "\r") serialized += "\\r";
+    else if (codePoint <= 31 || codePoint === 127) {
+      serialized += `\\u${codePoint.toString(16).padStart(4, "0").toUpperCase()}`;
+    } else if (codePoint >= 55296 && codePoint <= 57343) {
+      throw Error("Cannot serialize an unpaired surrogate in TOML");
+    } else {
+      serialized += character;
+    }
+  }
+  return `${serialized}"`;
+}
+function renderCodexAgent(agent) {
+  return Buffer.from(
+    [
+      `name = ${tomlBasicString(agent.id)}`,
+      `description = ${tomlBasicString(agent.description)}`,
+      `developer_instructions = ${tomlBasicString(Buffer.from(agent.body).toString("utf8"))}`,
+      ""
+    ].join("\n"),
+    "utf8"
+  );
+}
+function activationLabel(standard) {
+  if (standard.activation.kind === "global") return "`global`";
+  return standard.activation.patterns.map((pattern) => `\`${pattern.replaceAll("`", "\\`")}\``).join(", ");
+}
+function renderCodexStandardsIndex(standards) {
+  const lines = [
+    "# Agent Toolkit Codex standard references",
+    "",
+    "These files are reference copies, not active Codex instructions. Codex",
+    "does not discover path-scoped standards beside an `AGENTS.md` file or",
+    "apply the patterns below automatically.",
+    "",
+    "## Manual opt-in",
+    "",
+    "To use a standard, review its activation scope, then copy the applicable",
+    "instruction text into an `AGENTS.md` that you own at the relevant",
+    "directory or a parent directory. Do not overwrite another file. Confirm",
+    "the resulting unconditional directory scope is intentional, and remove",
+    "the copied text yourself during uninstall or scope changes. The index and",
+    "reference files below are never evidence of automatic activation.",
+    "",
+    "## Standards",
+    ""
+  ];
+  for (const standard of standards) {
+    lines.push(
+      `- \`${standard.id}\` - ${activationLabel(standard)} - \`agent-toolkit/standards/${standard.id}/REFERENCE.md\``
+    );
+  }
+  lines.push("");
+  return Buffer.from(lines.join("\n"), "utf8");
+}
+function addRenderedFile2(files, name, bytes) {
+  if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
+  files.set(name, Buffer.from(bytes));
+}
+
+// src/adapters/codex/index.ts
+var CODEX_ALLOWED_PATHS = [
+  ...CODEX_AGENT_ALLOWED_PATHS,
+  ...CODEX_SKILL_ALLOWED_PATHS
+];
+function location(context, id, fallback) {
+  if (!context.targetLocations) return fallback;
+  const found = context.targetLocations.find((target) => target.id === id);
+  if (!found) throw Error(`Missing Codex target location: ${id}`);
+  return found;
+}
+function renderCodex(ir, context = {}) {
+  if (!isRecord(ir) || ir.version !== 1) {
+    throw Error("Codex adapter requires ToolkitIR v1");
+  }
+  const skillsLocation = location(context, "codex-skills", {
+    id: "codex-skills",
+    root: ".agents",
+    allowedPaths: CODEX_SKILL_ALLOWED_PATHS
+  });
+  const homeLocation = location(context, "codex-home", {
+    id: "codex-home",
+    root: ".codex",
+    allowedPaths: CODEX_AGENT_ALLOWED_PATHS
+  });
+  const skillFiles = /* @__PURE__ */ new Map();
+  const skillResources = /* @__PURE__ */ new Set();
+  const homeFiles = /* @__PURE__ */ new Map();
+  const homeResources = /* @__PURE__ */ new Set();
+  for (const agent of ir.agents) {
+    addRenderedFile2(
+      homeFiles,
+      `agents/${agent.id}.toml`,
+      renderCodexAgent(agent)
+    );
+    for (const resource of agent.resources) {
+      const name = `agents/${agent.id}.resources/${resource.path}`;
+      addRenderedFile2(homeFiles, name, resource.bytes);
+      homeResources.add(name);
+    }
+  }
+  for (const standard of ir.standards) {
+    const root = `agent-toolkit/standards/${standard.id}`;
+    const principal = `${root}/REFERENCE.md`;
+    addRenderedFile2(homeFiles, principal, standard.body);
+    for (const resource of standard.resources) {
+      const name = `${root}/${resource.path}`;
+      addRenderedFile2(homeFiles, name, resource.bytes);
+      homeResources.add(name);
+    }
+  }
+  addRenderedFile2(
+    homeFiles,
+    "agent-toolkit/INDEX.md",
+    renderCodexStandardsIndex(ir.standards)
+  );
+  for (const skill of ir.skills) {
+    const root = `skills/${skill.name}`;
+    addRenderedFile2(skillFiles, `${root}/SKILL.md`, skill.principal);
+    for (const resource of skill.resources) {
+      const name = `${root}/${resource.path}`;
+      addRenderedFile2(skillFiles, name, resource.bytes);
+      skillResources.add(name);
+    }
+  }
+  return {
+    harness: "codex",
+    targets: [
+      {
+        id: "codex-skills",
+        root: skillsLocation.root,
+        allowedPaths: [...skillsLocation.allowedPaths],
+        files: skillFiles,
+        resources: skillResources,
+        protectedPaths: [...skillsLocation.protectedPaths ?? []]
+      },
+      {
+        id: "codex-home",
+        root: homeLocation.root,
+        allowedPaths: [...homeLocation.allowedPaths],
+        files: homeFiles,
+        resources: homeResources,
+        protectedPaths: [...homeLocation.protectedPaths ?? []],
+        identityClaims: [
+          {
+            directory: "agents/",
+            field: "name",
+            format: "toml",
+            extensions: [".toml"],
+            values: ir.agents.map((agent) => agent.id)
+          }
+        ]
+      }
+    ],
+    coverage: codexCoverage(ir),
+    activationRequirements: codexActivationRequirements(ir),
+    compatibility: codexCompatibility(ir),
+    diagnostics: [
+      "Codex standard files are references only. Opt in manually from an AGENTS.md you own; this installer does not create or modify AGENTS.md."
+    ]
+  };
+}
+var codexAdapter = {
+  id: "codex",
+  allowedPaths: CODEX_ALLOWED_PATHS,
+  locateTargets: locateCodexTargets,
+  render: renderCodex
+};
+
+// src/adapters/copilot/location.ts
+import path3 from "node:path";
 function locateCopilotRoot({
   scope,
   repo,
@@ -442,21 +880,21 @@ function locateCopilotRoot({
   homeDirectory
 }) {
   if (scope === "project") {
-    const repository = path2.resolve(repo ?? "");
+    const repository = path3.resolve(repo ?? "");
     return {
-      root: path2.join(repository, ".github"),
+      root: path3.join(repository, ".github"),
       requiredDirectory: repository
     };
   }
-  const home = env.COPILOT_HOME || path2.join(homeDirectory, ".copilot");
-  if (!path2.isAbsolute(home)) {
+  const home = env.COPILOT_HOME || path3.join(homeDirectory, ".copilot");
+  if (!path3.isAbsolute(home)) {
     throw Error("COPILOT_HOME must be an absolute path");
   }
   return { root: home };
 }
 
 // src/adapters/copilot/compatibility.ts
-function compatibility2(reports, component, feature, state, phase, {
+function compatibility3(reports, component, feature, state, phase, {
   required = false,
   acknowledgement = "not-required",
   detail
@@ -475,7 +913,7 @@ function copilotCompatibility(ir) {
   const reports = [];
   for (const agent of ir.agents) {
     const component = { kind: "agent", id: agent.id };
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "agent-definition",
@@ -483,11 +921,11 @@ function copilotCompatibility(ir) {
       "render",
       { required: true, detail: "Native Copilot agent metadata and body." }
     );
-    compatibility2(reports, component, "tool-policy", "translated", "render", {
+    compatibility3(reports, component, "tool-policy", "translated", "render", {
       required: true,
       detail: agent.tools.mode === "inherit" ? "No tools list is emitted; strict-tools-list false keeps inherited session tools available subject to Copilot permissions." : "Neutral capabilities become Copilot aliases. strict-tools-list limits delegated subagents but is not a directly selected session sandbox."
     });
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "invocation-policy",
@@ -498,7 +936,7 @@ function copilotCompatibility(ir) {
         detail: "Model invocation and user selection are represented by disable-model-invocation and user-invocable metadata."
       }
     );
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "instruction-inheritance",
@@ -509,13 +947,13 @@ function copilotCompatibility(ir) {
         detail: "include-custom-instructions governs delegated subagents; a directly selected session follows normal custom-instruction rules."
       }
     );
-    compatibility2(reports, component, "discovery", "unverified", "discover", {
+    compatibility3(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot discovery."
     });
-    compatibility2(reports, component, "invocation", "unverified", "activate", {
+    compatibility3(reports, component, "invocation", "unverified", "activate", {
       detail: "Explicit selection is a native interaction; automatic selection remains model- and task-dependent."
     });
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "tool-enforcement",
@@ -528,7 +966,7 @@ function copilotCompatibility(ir) {
   }
   for (const standard of ir.standards) {
     const component = { kind: "standard", id: standard.id };
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "standard-definition",
@@ -536,7 +974,7 @@ function copilotCompatibility(ir) {
       "render",
       { required: true, detail: "Authored standard body is preserved." }
     );
-    compatibility2(
+    compatibility3(
       reports,
       component,
       "path-activation",
@@ -547,23 +985,23 @@ function copilotCompatibility(ir) {
         detail: standard.activation.kind === "global" ? "Global activation omits native path metadata." : "Canonical globs are emitted as ordered Copilot applyTo metadata."
       }
     );
-    compatibility2(reports, component, "discovery", "unverified", "discover", {
+    compatibility3(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot instruction discovery."
     });
-    compatibility2(reports, component, "activation", "unverified", "activate", {
+    compatibility3(reports, component, "activation", "unverified", "activate", {
       detail: "Path applicability and actual prompt loading require runtime checks."
     });
   }
   for (const skill of ir.skills) {
     const component = { kind: "skill", id: skill.name };
-    compatibility2(reports, component, "skill-definition", "native", "render", {
+    compatibility3(reports, component, "skill-definition", "native", "render", {
       required: true,
       detail: "Skill principal and resources are copied byte-for-byte."
     });
-    compatibility2(reports, component, "discovery", "unverified", "discover", {
+    compatibility3(reports, component, "discovery", "unverified", "discover", {
       detail: "Filesystem output does not prove Copilot skill discovery."
     });
-    compatibility2(reports, component, "selection", "unverified", "activate", {
+    compatibility3(reports, component, "selection", "unverified", "activate", {
       detail: "Skill selection remains model- and context-dependent."
     });
   }
@@ -670,7 +1108,7 @@ applyTo: ${JSON.stringify(patterns.join(","))}
 `;
   return Buffer.concat([Buffer.from(metadata, "utf8"), standard.body]);
 }
-function addRenderedFile2(files, name, bytes) {
+function addRenderedFile3(files, name, bytes) {
   if (files.has(name)) throw Error(`Duplicate rendered target: ${name}`);
   files.set(name, Buffer.from(bytes));
 }
@@ -684,13 +1122,13 @@ function renderCopilot(ir, context = {}) {
   const files = /* @__PURE__ */ new Map();
   const resources = /* @__PURE__ */ new Set();
   for (const agent of ir.agents) {
-    addRenderedFile2(
+    addRenderedFile3(
       files,
       `agents/${agent.id}.agent.md`,
       renderCopilotAgent(agent)
     );
     for (const resource of agent.resources) {
-      addRenderedFile2(
+      addRenderedFile3(
         files,
         `agents/${agent.id}/${resource.path}`,
         resource.bytes
@@ -700,13 +1138,13 @@ function renderCopilot(ir, context = {}) {
   }
   for (const standard of ir.standards) {
     const prefix = standard.category === void 0 ? "instructions" : `instructions/${standard.category}`;
-    addRenderedFile2(
+    addRenderedFile3(
       files,
       `${prefix}/${standard.id}.instructions.md`,
       renderCopilotStandard(standard)
     );
     for (const resource of standard.resources) {
-      addRenderedFile2(
+      addRenderedFile3(
         files,
         `${prefix}/${standard.id}/${resource.path}`,
         resource.bytes
@@ -716,21 +1154,26 @@ function renderCopilot(ir, context = {}) {
   }
   for (const skill of ir.skills) {
     const root = `skills/${skill.name}`;
-    addRenderedFile2(files, `${root}/SKILL.md`, skill.principal);
+    addRenderedFile3(files, `${root}/SKILL.md`, skill.principal);
     for (const resource of skill.resources) {
-      addRenderedFile2(files, `${root}/${resource.path}`, resource.bytes);
+      addRenderedFile3(files, `${root}/${resource.path}`, resource.bytes);
       resources.add(`${root}/${resource.path}`);
     }
   }
-  const compatibility3 = copilotCompatibility(ir);
+  const compatibility4 = copilotCompatibility(ir);
+  const location2 = context.targetLocations?.[0];
   const targets = [
     {
-      id: context.targetId ?? "copilot",
-      root: context.root ?? ".",
-      allowedPaths: [...context.allowedPaths ?? COPILOT_ALLOWED_PATHS],
+      id: location2?.id ?? context.targetId ?? "copilot",
+      root: location2?.root ?? context.root ?? ".",
+      allowedPaths: [
+        ...location2?.allowedPaths ?? context.allowedPaths ?? COPILOT_ALLOWED_PATHS
+      ],
       files,
       resources,
-      protectedPaths: [...context.protectedPaths ?? []]
+      protectedPaths: [
+        ...location2?.protectedPaths ?? context.protectedPaths ?? []
+      ]
     }
   ];
   return {
@@ -738,7 +1181,7 @@ function renderCopilot(ir, context = {}) {
     targets,
     coverage: copilotCoverage(ir),
     activationRequirements: copilotActivationRequirements(ir),
-    compatibility: compatibility3,
+    compatibility: compatibility4,
     files,
     diagnostics: []
   };
@@ -746,20 +1189,27 @@ function renderCopilot(ir, context = {}) {
 var copilotAdapter = {
   id: "copilot",
   allowedPaths: COPILOT_ALLOWED_PATHS,
-  locateRoot: locateCopilotRoot,
+  locateTargets: (request) => [
+    {
+      id: "copilot",
+      allowedPaths: COPILOT_ALLOWED_PATHS,
+      ...locateCopilotRoot(request)
+    }
+  ],
   render: renderCopilot
 };
 
 // src/adapters/index.ts
 var ADAPTERS = /* @__PURE__ */ new Map([
   [claudeCodeAdapter.id, claudeCodeAdapter],
+  [codexAdapter.id, codexAdapter],
   [copilotAdapter.id, copilotAdapter]
 ]);
 function resolveAdapter(harness = "copilot") {
   const adapter = ADAPTERS.get(harness);
   if (!adapter) {
     throw Error(
-      `Unsupported harness "${harness}"; implemented harnesses are copilot and claude-code`
+      `Unsupported harness "${harness}"; implemented harnesses are copilot, claude-code and codex`
     );
   }
   return adapter;
@@ -769,18 +1219,23 @@ function render(ir, context = {}) {
 }
 function emptyRenderResult(harness, root) {
   const adapter = resolveAdapter(harness);
+  const targets = typeof root === "string" ? [
+    {
+      id: adapter.id,
+      root,
+      allowedPaths: [...adapter.allowedPaths],
+      protectedPaths: []
+    }
+  ] : root;
   return {
     harness: adapter.id,
-    targets: [
-      {
-        id: adapter.id,
-        root,
-        allowedPaths: [...adapter.allowedPaths],
-        files: /* @__PURE__ */ new Map(),
-        resources: /* @__PURE__ */ new Set(),
-        protectedPaths: []
-      }
-    ],
+    targets: targets.map((target) => ({
+      ...target,
+      allowedPaths: [...target.allowedPaths],
+      files: /* @__PURE__ */ new Map(),
+      resources: /* @__PURE__ */ new Set(),
+      protectedPaths: [...target.protectedPaths ?? []]
+    })),
     coverage: [],
     activationRequirements: [],
     compatibility: []
@@ -789,13 +1244,13 @@ function emptyRenderResult(harness, root) {
 
 // src/source/local.ts
 import { readdir, readFile } from "node:fs/promises";
-import path3 from "node:path";
+import path4 from "node:path";
 
 // src/shared/fs.ts
 import { lstat } from "node:fs/promises";
-async function statOrNull(location) {
+async function statOrNull(location2) {
   try {
-    return await lstat(location);
+    return await lstat(location2);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
@@ -836,8 +1291,8 @@ async function readLocalTree(directory, prefix = "") {
     if (entry.name === ".DS_Store" || entry.name.startsWith("._")) {
       continue;
     }
-    const name = path3.posix.join(prefix, entry.name);
-    const file = path3.join(directory, entry.name);
+    const name = path4.posix.join(prefix, entry.name);
+    const file = path4.join(directory, entry.name);
     if (entry.isDirectory()) {
       for (const [key, bytes] of await readLocalTree(file, name)) {
         results.set(key, bytes);
@@ -852,7 +1307,7 @@ async function readLocalTree(directory, prefix = "") {
 }
 async function hasLocalSources(sourceRoot) {
   const sources = await Promise.all(
-    CANONICAL_ROOTS.map((name) => statOrNull(path3.join(sourceRoot, name)))
+    CANONICAL_ROOTS.map((name) => statOrNull(path4.join(sourceRoot, name)))
   );
   return sources.every(
     (info) => info?.isDirectory() === true && !info.isSymbolicLink()
@@ -862,7 +1317,7 @@ async function readCanonicalTree(directory) {
   const files = /* @__PURE__ */ new Map();
   for (const root of CANONICAL_ROOTS) {
     for (const [name, bytes] of await readLocalTree(
-      path3.join(directory, root),
+      path4.join(directory, root),
       root
     )) {
       files.set(name, bytes);
@@ -878,19 +1333,19 @@ async function localSource(sourceRoot) {
 import { gunzipSync } from "node:zlib";
 
 // src/compiler/validate.ts
-function validateComponentId(id, location) {
+function validateComponentId(id, location2) {
   if (typeof id !== "string" || !COMPONENT_ID.test(id)) {
-    throw Error(`Invalid component ID: ${location}`);
+    throw Error(`Invalid component ID: ${location2}`);
   }
   return id;
 }
-function validateRelativeResource(path11, location) {
-  if (typeof path11 !== "string" || !path11 || path11.includes("\\") || path11.includes("\0") || path11.startsWith("/") || path11.split("/").some(
+function validateRelativeResource(path12, location2) {
+  if (typeof path12 !== "string" || !path12 || path12.includes("\\") || path12.includes("\0") || path12.startsWith("/") || path12.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
   )) {
-    throw Error(`Unsafe component resource: ${location}/${path11}`);
+    throw Error(`Unsafe component resource: ${location2}/${path12}`);
   }
-  return path11;
+  return path12;
 }
 
 // src/source/archive.ts
@@ -1066,37 +1521,37 @@ async function acquireSource(options, {
 }
 
 // src/compiler/assert.ts
-function assertRecord(value, location) {
-  if (!isRecord(value)) throw Error(`Expected object: ${location}`);
+function assertRecord(value, location2) {
+  if (!isRecord(value)) throw Error(`Expected object: ${location2}`);
   return value;
 }
 function assertKeys(value, {
   required = [],
   optional = []
-}, location) {
-  const record = assertRecord(value, location);
+}, location2) {
+  const record = assertRecord(value, location2);
   const known = /* @__PURE__ */ new Set([...required, ...optional]);
   for (const key of required) {
     if (!Object.hasOwn(record, key)) {
-      throw Error(`Missing metadata field ${key}: ${location}`);
+      throw Error(`Missing metadata field ${key}: ${location2}`);
     }
   }
   for (const key of Object.keys(record)) {
     if (!known.has(key)) {
-      throw Error(`Unknown metadata field ${key}: ${location}`);
+      throw Error(`Unknown metadata field ${key}: ${location2}`);
     }
   }
   return record;
 }
-function assertString(value, location, allowEmpty = false) {
+function assertString(value, location2, allowEmpty = false) {
   if (typeof value !== "string" || !allowEmpty && !value.trim()) {
-    throw Error(`Invalid string: ${location}`);
+    throw Error(`Invalid string: ${location2}`);
   }
   return value;
 }
-function assertBoolean(value, location) {
+function assertBoolean(value, location2) {
   if (typeof value !== "boolean") {
-    throw Error(`Invalid boolean: ${location}`);
+    throw Error(`Invalid boolean: ${location2}`);
   }
   return value;
 }
@@ -1141,7 +1596,7 @@ function splitYamlInline(value) {
   result.push(value.slice(start).trim());
   return result;
 }
-function parseYamlScalar(value, location) {
+function parseYamlScalar(value, location2) {
   const trimmed = value.trim();
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
@@ -1155,7 +1610,7 @@ function parseYamlScalar(value, location) {
     const body = trimmed.slice(1, -1).trim();
     if (!body) return [];
     return splitYamlInline(body).map(
-      (item) => parseYamlScalar(item, `${location}[]`)
+      (item) => parseYamlScalar(item, `${location2}[]`)
     );
   }
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
@@ -1163,39 +1618,39 @@ function parseYamlScalar(value, location) {
     const result = /* @__PURE__ */ Object.create(null);
     for (const part of body ? splitYamlInline(body) : []) {
       const match = /^([\w-]+):(?:\s*(.*))?$/.exec(part);
-      if (!match) throw Error(`Invalid inline YAML object: ${location}`);
+      if (!match) throw Error(`Invalid inline YAML object: ${location2}`);
       if (Object.hasOwn(result, match[1])) {
-        throw Error(`Duplicate metadata field ${match[1]}: ${location}`);
+        throw Error(`Duplicate metadata field ${match[1]}: ${location2}`);
       }
-      result[match[1]] = parseYamlScalar(match[2] || "", location);
+      result[match[1]] = parseYamlScalar(match[2] || "", location2);
     }
     return result;
   }
   if (trimmed.startsWith('"')) {
     if (!trimmed.endsWith('"') || trimmed.length < 2) {
-      throw Error(`Invalid quoted YAML string: ${location}`);
+      throw Error(`Invalid quoted YAML string: ${location2}`);
     }
     try {
       return JSON.parse(trimmed);
     } catch {
-      throw Error(`Invalid quoted YAML string: ${location}`);
+      throw Error(`Invalid quoted YAML string: ${location2}`);
     }
   }
   if (trimmed.startsWith("'")) {
     if (!trimmed.endsWith("'") || trimmed.length < 2) {
-      throw Error(`Invalid quoted YAML string: ${location}`);
+      throw Error(`Invalid quoted YAML string: ${location2}`);
     }
     return trimmed.slice(1, -1).replaceAll("''", "'");
   }
   if (trimmed.endsWith('"') || trimmed.endsWith("'")) {
-    throw Error(`Invalid quoted YAML string: ${location}`);
+    throw Error(`Invalid quoted YAML string: ${location2}`);
   }
   if (!trimmed || trimmed.startsWith("- ") || trimmed.includes("\0") || /^[>|!&*%@`]/.test(trimmed)) {
-    throw Error(`Unsupported YAML value: ${location}`);
+    throw Error(`Unsupported YAML value: ${location2}`);
   }
   return trimmed;
 }
-function parseMetadataYaml(source, location) {
+function parseMetadataYaml(source, location2) {
   const lines = source.replace(/\r\n/g, "\n").split("\n").map((text, index) => ({ text, index })).filter(({ text }) => {
     const trimmed = text.trim();
     return trimmed && !trimmed.startsWith("#");
@@ -1206,7 +1661,7 @@ function parseMetadataYaml(source, location) {
     const firstIndent = indentOf(first.text);
     if (firstIndent !== indent) {
       throw Error(
-        `Invalid YAML indentation at line ${first.index + 1}: ${location}`
+        `Invalid YAML indentation at line ${first.index + 1}: ${location2}`
       );
     }
     const sequence = first.text.slice(indent).startsWith("- ");
@@ -1218,17 +1673,17 @@ function parseMetadataYaml(source, location) {
         if (currentIndent < indent) break;
         if (currentIndent !== indent || !line.text.slice(indent).startsWith("- ")) {
           throw Error(
-            `Invalid YAML sequence at line ${line.index + 1}: ${location}`
+            `Invalid YAML sequence at line ${line.index + 1}: ${location2}`
           );
         }
         const value2 = line.text.slice(indent + 2).trim();
         if (value2) {
-          values.push(parseYamlScalar(value2, `${location}:${line.index + 1}`));
+          values.push(parseYamlScalar(value2, `${location2}:${line.index + 1}`));
           at++;
         } else {
           const [child, next] = parseBlock(at + 1, indent + 2);
           if (child === void 0) {
-            throw Error(`Missing YAML sequence value: ${location}`);
+            throw Error(`Missing YAML sequence value: ${location2}`);
           }
           values.push(child);
           at = next;
@@ -1243,58 +1698,58 @@ function parseMetadataYaml(source, location) {
       if (currentIndent < indent) break;
       if (currentIndent !== indent) {
         throw Error(
-          `Invalid YAML indentation at line ${line.index + 1}: ${location}`
+          `Invalid YAML indentation at line ${line.index + 1}: ${location2}`
         );
       }
       const pair = /^([\w-]+):(?:\s*(.*?))?\s*$/.exec(line.text.slice(indent));
       if (!pair) {
         throw Error(
-          `Invalid YAML mapping at line ${line.index + 1}: ${location}`
+          `Invalid YAML mapping at line ${line.index + 1}: ${location2}`
         );
       }
       if (Object.hasOwn(value, pair[1])) {
-        throw Error(`Duplicate metadata field ${pair[1]}: ${location}`);
+        throw Error(`Duplicate metadata field ${pair[1]}: ${location2}`);
       }
       if (pair[2]) {
         value[pair[1]] = parseYamlScalar(
           pair[2],
-          `${location}:${line.index + 1}`
+          `${location2}:${line.index + 1}`
         );
         at++;
         continue;
       }
       const [child, next] = parseBlock(at + 1, indent + 2);
       if (child === void 0) {
-        throw Error(`Missing YAML value for ${pair[1]}: ${location}`);
+        throw Error(`Missing YAML value for ${pair[1]}: ${location2}`);
       }
       value[pair[1]] = child;
       at = next;
     }
     return [value, at];
   }
-  if (!lines.length) throw Error(`Empty metadata: ${location}`);
+  if (!lines.length) throw Error(`Empty metadata: ${location2}`);
   const [metadata, consumed] = parseBlock(0, 0);
-  if (consumed !== lines.length) throw Error(`Invalid metadata: ${location}`);
-  return assertRecord(metadata, location);
+  if (consumed !== lines.length) throw Error(`Invalid metadata: ${location2}`);
+  return assertRecord(metadata, location2);
 }
 
 // src/compiler/markdown.ts
-function parseComponentMarkdown(bytes, location) {
+function parseComponentMarkdown(bytes, location2) {
   if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) {
-    throw Error(`BOM is not permitted in canonical frontmatter: ${location}`);
+    throw Error(`BOM is not permitted in canonical frontmatter: ${location2}`);
   }
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw Error(`Invalid UTF-8: ${location}`);
+    throw Error(`Invalid UTF-8: ${location2}`);
   }
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!match) {
-    throw Error(`Frontmatter must start on line 1: ${location}`);
+    throw Error(`Frontmatter must start on line 1: ${location2}`);
   }
   return {
-    metadata: parseMetadataYaml(match[1], location),
+    metadata: parseMetadataYaml(match[1], location2),
     body: Buffer.from(
       bytes.subarray(Buffer.byteLength(text.slice(0, match[0].length), "utf8"))
     )
@@ -1302,11 +1757,11 @@ function parseComponentMarkdown(bytes, location) {
 }
 
 // src/compiler/glob.ts
-function validateGlob(pattern, location) {
+function validateGlob(pattern, location2) {
   if (typeof pattern !== "string" || !pattern || pattern.includes("\\") || // Control characters are rejected deliberately.
   // eslint-disable-next-line no-control-regex
   /[\x00-\x1f\x7f]/.test(pattern) || pattern.startsWith("/") || pattern.startsWith("./") || pattern.split("/").some((part) => part === "." || part === "..") || pattern.includes("//")) {
-    throw Error(`Invalid glob pattern at ${location}: ${String(pattern)}`);
+    throw Error(`Invalid glob pattern at ${location2}: ${String(pattern)}`);
   }
   const stack = [];
   for (const char of pattern) {
@@ -1314,19 +1769,19 @@ function validateGlob(pattern, location) {
     if (char === "}" || char === "]") {
       const expected = char === "}" ? "{" : "[";
       if (stack.pop() !== expected) {
-        throw Error(`Unbalanced glob pattern at ${location}: ${pattern}`);
+        throw Error(`Unbalanced glob pattern at ${location2}: ${pattern}`);
       }
     }
   }
   if (stack.length || /{\s*}/.test(pattern) || /\[\s*\]/.test(pattern)) {
-    throw Error(`Invalid glob pattern at ${location}: ${pattern}`);
+    throw Error(`Invalid glob pattern at ${location2}: ${pattern}`);
   }
   try {
     for (const expanded of expandBraces(pattern)) {
       new RegExp(`^(?:${globExpression(expanded)})$`);
     }
   } catch {
-    throw Error(`Invalid glob pattern at ${location}: ${pattern}`);
+    throw Error(`Invalid glob pattern at ${location2}: ${pattern}`);
   }
   return pattern;
 }
@@ -1412,12 +1867,12 @@ function matchesToolkitGlob(pattern, candidate) {
 
 // src/compiler/metadata.ts
 function componentResources(entries, componentRoot, principal) {
-  return [...entries].filter(([path11]) => path11 !== principal).map(([path11, bytes]) => {
-    const resource = path11.slice(`${componentRoot}/`.length);
+  return [...entries].filter(([path12]) => path12 !== principal).map(([path12, bytes]) => {
+    const resource = path12.slice(`${componentRoot}/`.length);
     validateRelativeResource(resource, componentRoot);
     const basename = resource.split("/").at(-1);
     if (["AGENT.md", "STANDARD.md", "SKILL.md"].includes(basename ?? "")) {
-      throw Error(`Unexpected nested principal: ${path11}`);
+      throw Error(`Unexpected nested principal: ${path12}`);
     }
     return {
       path: resource,
@@ -1426,7 +1881,7 @@ function componentResources(entries, componentRoot, principal) {
     };
   }).sort((left, right) => compareText(left.path, right.path));
 }
-function agentMetadata(metadata, directory, location) {
+function agentMetadata(metadata, directory, location2) {
   const fields = assertKeys(
     metadata,
     {
@@ -1439,62 +1894,62 @@ function agentMetadata(metadata, directory, location) {
         "instructions"
       ]
     },
-    location
+    location2
   );
-  const id = validateComponentId(fields.id, location);
+  const id = validateComponentId(fields.id, location2);
   if (id !== directory) {
-    throw Error(`Agent directory does not match metadata ID: ${location}`);
+    throw Error(`Agent directory does not match metadata ID: ${location2}`);
   }
   const invocation = assertKeys(
     fields.invocation,
     { required: ["automatic", "explicit"] },
-    `${location}.invocation`
+    `${location2}.invocation`
   );
-  const tools = assertRecord(fields.tools, `${location}.tools`);
+  const tools = assertRecord(fields.tools, `${location2}.tools`);
   const mode = tools.mode;
   if (mode === "inherit") {
-    assertKeys(tools, { required: ["mode"] }, `${location}.tools`);
+    assertKeys(tools, { required: ["mode"] }, `${location2}.tools`);
   } else if (mode === "allowlist") {
     assertKeys(
       tools,
       { required: ["mode", "capabilities"] },
-      `${location}.tools`
+      `${location2}.tools`
     );
     if (!Array.isArray(tools.capabilities) || !tools.capabilities.length) {
-      throw Error(`Tool allowlist must not be empty: ${location}`);
+      throw Error(`Tool allowlist must not be empty: ${location2}`);
     }
     const duplicates = /* @__PURE__ */ new Set();
     for (const capability of tools.capabilities) {
       if (!CAPABILITIES.has(capability)) {
         throw Error(
-          `Unknown tool capability ${String(capability)}: ${location}`
+          `Unknown tool capability ${String(capability)}: ${location2}`
         );
       }
       if (duplicates.has(capability)) {
-        throw Error(`Duplicate tool capability ${capability}: ${location}`);
+        throw Error(`Duplicate tool capability ${capability}: ${location2}`);
       }
       duplicates.add(capability);
     }
   } else {
-    throw Error(`Invalid tool mode ${String(mode)}: ${location}`);
+    throw Error(`Invalid tool mode ${String(mode)}: ${location2}`);
   }
   const instructions = assertKeys(
     fields.instructions,
     { required: ["inherit"] },
-    `${location}.instructions`
+    `${location2}.instructions`
   );
   return {
     id,
-    name: assertString(fields.name, `${location}.name`),
-    description: assertString(fields.description, `${location}.description`),
+    name: assertString(fields.name, `${location2}.name`),
+    description: assertString(fields.description, `${location2}.description`),
     invocation: {
       automatic: assertBoolean(
         invocation.automatic,
-        `${location}.invocation.automatic`
+        `${location2}.invocation.automatic`
       ),
       explicit: assertBoolean(
         invocation.explicit,
-        `${location}.invocation.explicit`
+        `${location2}.invocation.explicit`
       )
     },
     tools: mode === "inherit" ? { mode: "inherit" } : {
@@ -1504,49 +1959,49 @@ function agentMetadata(metadata, directory, location) {
     instructions: {
       inherit: assertBoolean(
         instructions.inherit,
-        `${location}.instructions.inherit`
+        `${location2}.instructions.inherit`
       )
     }
   };
 }
-function standardMetadata(metadata, directory, location) {
+function standardMetadata(metadata, directory, location2) {
   const fields = assertKeys(
     metadata,
     { required: ["id", "activation"], optional: ["category"] },
-    location
+    location2
   );
-  const id = validateComponentId(fields.id, location);
+  const id = validateComponentId(fields.id, location2);
   if (id !== directory) {
-    throw Error(`Standard directory does not match metadata ID: ${location}`);
+    throw Error(`Standard directory does not match metadata ID: ${location2}`);
   }
   if (fields.category !== void 0) {
     validateComponentId(
-      assertString(fields.category, `${location}.category`),
-      `${location}.category`
+      assertString(fields.category, `${location2}.category`),
+      `${location2}.category`
     );
   }
-  const activation = assertRecord(fields.activation, `${location}.activation`);
+  const activation = assertRecord(fields.activation, `${location2}.activation`);
   if (activation.kind === "global") {
-    assertKeys(activation, { required: ["kind"] }, `${location}.activation`);
+    assertKeys(activation, { required: ["kind"] }, `${location2}.activation`);
   } else if (activation.kind === "paths") {
     assertKeys(
       activation,
       { required: ["kind", "patterns"] },
-      `${location}.activation`
+      `${location2}.activation`
     );
     if (!Array.isArray(activation.patterns) || !activation.patterns.length) {
-      throw Error(`Path activation requires patterns: ${location}`);
+      throw Error(`Path activation requires patterns: ${location2}`);
     }
     const seen = /* @__PURE__ */ new Set();
     for (const pattern of activation.patterns) {
-      validateGlob(pattern, location);
+      validateGlob(pattern, location2);
       if (seen.has(pattern)) {
-        throw Error(`Duplicate activation glob ${pattern}: ${location}`);
+        throw Error(`Duplicate activation glob ${pattern}: ${location2}`);
       }
       seen.add(pattern);
     }
   } else {
-    throw Error(`Invalid activation kind: ${location}`);
+    throw Error(`Invalid activation kind: ${location2}`);
   }
   return {
     id,
@@ -1554,7 +2009,7 @@ function standardMetadata(metadata, directory, location) {
     activation: activation.kind === "global" ? { kind: "global" } : { kind: "paths", patterns: [...activation.patterns] }
   };
 }
-function skillMetadata(metadata, directory, location) {
+function skillMetadata(metadata, directory, location2) {
   const fields = assertKeys(
     metadata,
     {
@@ -1563,26 +2018,26 @@ function skillMetadata(metadata, directory, location) {
         (key) => key !== "name" && key !== "description"
       )
     },
-    location
+    location2
   );
-  const name = validateComponentId(fields.name, `${location}.name`);
+  const name = validateComponentId(fields.name, `${location2}.name`);
   if (name !== directory) {
-    throw Error(`Skill directory does not match metadata name: ${location}`);
+    throw Error(`Skill directory does not match metadata name: ${location2}`);
   }
   const description = assertString(
     fields.description,
-    `${location}.description`
+    `${location2}.description`
   );
   for (const key of ["license", "compatibility", "allowed-tools"]) {
     if (fields[key] !== void 0) {
-      assertString(fields[key], `${location}.${key}`);
+      assertString(fields[key], `${location2}.${key}`);
     }
   }
   if (fields.metadata !== void 0) {
-    const custom = assertRecord(fields.metadata, `${location}.metadata`);
+    const custom = assertRecord(fields.metadata, `${location2}.metadata`);
     for (const [key, value] of Object.entries(custom)) {
-      assertString(key, `${location}.metadata key`, false);
-      assertString(value, `${location}.metadata.${key}`, true);
+      assertString(key, `${location2}.metadata key`, false);
+      assertString(value, `${location2}.metadata.${key}`, true);
     }
   }
   return {
@@ -1706,12 +2161,14 @@ function compileToolkit(files, options = {}) {
 function renderSource(source, {
   harness,
   root,
+  targetLocations,
   targetId
 }) {
   const ir = compileToolkit(source.files, { revision: source.revision });
   return render(ir, {
     harness,
     root,
+    targetLocations,
     targetId: targetId ?? harness,
     sourceRevision: source.revision
   });
@@ -1721,7 +2178,7 @@ async function compileToolkitDirectory(directory, options = {}) {
 }
 
 // src/shared/paths.ts
-import path4 from "node:path";
+import path5 from "node:path";
 function managedPath(name) {
   if (typeof name !== "string" || !/^[^\0]+$/.test(name) || name.includes("\\") || name.startsWith("/") || name.split("/").some(
     (part) => !part || part === "." || part === ".." || part.includes(":")
@@ -1731,7 +2188,7 @@ function managedPath(name) {
   return name;
 }
 function isProtectedPath(target, name) {
-  const basename = path4.posix.basename(name).toLowerCase();
+  const basename = path5.posix.basename(name).toLowerCase();
   if (["agents.md", "claude.md", "settings"].includes(basename) || basename.startsWith("settings.")) {
     return true;
   }
@@ -1740,8 +2197,8 @@ function isProtectedPath(target, name) {
   );
 }
 function pathContains(parent, child) {
-  const relative = path4.relative(parent, child);
-  return relative === "" || relative !== ".." && !relative.startsWith(`..${path4.sep}`) && !path4.isAbsolute(relative);
+  const relative = path5.relative(parent, child);
+  return relative === "" || relative !== ".." && !relative.startsWith(`..${path5.sep}`) && !path5.isAbsolute(relative);
 }
 
 // src/contracts/render-result.ts
@@ -1790,7 +2247,7 @@ function validateRenderResult(input, { requireCompatibility = true } = {}) {
       managedPath(protectedPath);
     }
     if (target.identityClaims !== void 0 && (!Array.isArray(target.identityClaims) || target.identityClaims.some(
-      (claim) => !isRecord(claim) || typeof claim.directory !== "string" || !claim.directory.endsWith("/") || typeof claim.field !== "string" || !claim.field || !Array.isArray(claim.extensions) || !claim.extensions.length || claim.extensions.some(
+      (claim) => !isRecord(claim) || typeof claim.directory !== "string" || !claim.directory.endsWith("/") || typeof claim.field !== "string" || !claim.field || claim.format !== void 0 && !oneOf(["frontmatter", "toml"], claim.format) || !Array.isArray(claim.extensions) || !claim.extensions.length || claim.extensions.some(
         (extension) => typeof extension !== "string" || !extension.startsWith(".")
       ) || !Array.isArray(claim.values) || !claim.values.length || claim.values.some((value) => typeof value !== "string" || !value)
     ))) {
@@ -1951,7 +2408,7 @@ function assertCompatibilityPolicy(input, { acceptDegraded = false } = {}) {
 // src/lifecycle/apply.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { link, mkdir as mkdir2, unlink as unlink3, writeFile as writeFile2 } from "node:fs/promises";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/lifecycle/fs.ts
 import { randomUUID } from "node:crypto";
@@ -1967,15 +2424,15 @@ import {
   unlink,
   writeFile
 } from "node:fs/promises";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/lifecycle/constants.ts
 var MANIFEST = ".agent-toolkit/manifest.json";
 var SHA256 = /^[a-f0-9]{64}$/;
 
 // src/lifecycle/fs.ts
-async function physicalDirectory(location) {
-  let cursor = path5.resolve(location);
+async function physicalDirectory(location2) {
+  let cursor = path6.resolve(location2);
   const missing = [];
   for (; ; ) {
     try {
@@ -1983,18 +2440,18 @@ async function physicalDirectory(location) {
       if (!(await lstat2(resolved)).isDirectory()) {
         throw Error(`Not a directory: ${cursor}`);
       }
-      return path5.join(resolved, ...missing.reverse());
+      return path6.join(resolved, ...missing.reverse());
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error;
       const entry = await statOrNull(cursor);
       if (entry?.isSymbolicLink()) {
         throw Error(`Broken directory symlink: ${cursor}`, { cause: error });
       }
-      const parent = path5.dirname(cursor);
+      const parent = path6.dirname(cursor);
       if (parent === cursor) {
-        throw Error(`Cannot resolve directory: ${location}`, { cause: error });
+        throw Error(`Cannot resolve directory: ${location2}`, { cause: error });
       }
-      missing.push(path5.basename(cursor));
+      missing.push(path6.basename(cursor));
       cursor = parent;
     }
   }
@@ -2006,11 +2463,11 @@ async function destination(root, relative, allowedPaths) {
       throw Error(`Path is outside the adapter's allowed paths: ${relative}`);
     }
   }
-  const full = path5.resolve(root, ...relative.split("/"));
-  let cursor = path5.parse(full).root;
-  for (const part of path5.relative(cursor, full).split(path5.sep)) {
+  const full = path6.resolve(root, ...relative.split("/"));
+  let cursor = path6.parse(full).root;
+  for (const part of path6.relative(cursor, full).split(path6.sep)) {
     if (!part) continue;
-    cursor = path5.join(cursor, part);
+    cursor = path6.join(cursor, part);
     if ((await statOrNull(cursor))?.isSymbolicLink()) {
       throw Error(`Symlink inside destination: ${cursor}`);
     }
@@ -2027,10 +2484,10 @@ async function installedHash(target, name) {
   return sha256(await readFile2(file));
 }
 async function atomicWrite(file, bytes) {
-  await mkdir(path5.dirname(file), { recursive: true });
-  const temp = path5.join(
-    path5.dirname(file),
-    `.${path5.basename(file)}.${randomUUID()}.tmp`
+  await mkdir(path6.dirname(file), { recursive: true });
+  const temp = path6.join(
+    path6.dirname(file),
+    `.${path6.basename(file)}.${randomUUID()}.tmp`
   );
   try {
     await writeFile(temp, bytes, {
@@ -2054,17 +2511,17 @@ async function assertNoCaseCollision(root, relative) {
     for (const entry of await readdir2(cursor)) {
       if (entry !== part && entry.toLowerCase() === part.toLowerCase()) {
         throw Error(
-          `Case-colliding destination: ${path5.join(cursor, entry)} and ${part}`
+          `Case-colliding destination: ${path6.join(cursor, entry)} and ${part}`
         );
       }
     }
-    cursor = path5.join(cursor, part);
+    cursor = path6.join(cursor, part);
   }
 }
 async function assertWritable(root, relative) {
-  let cursor = path5.dirname(path5.join(root, ...relative.split("/")));
+  let cursor = path6.dirname(path6.join(root, ...relative.split("/")));
   while (!await statOrNull(cursor)) {
-    const parent = path5.dirname(cursor);
+    const parent = path6.dirname(cursor);
     if (parent === cursor) {
       throw Error(`Cannot find writable ancestor for: ${relative}`);
     }
@@ -2080,7 +2537,7 @@ async function assertExistingPathTopology(root, relative) {
   const parts = relative.split("/");
   let cursor = root;
   for (let index = 0; index < parts.length; index++) {
-    cursor = path5.join(cursor, parts[index]);
+    cursor = path6.join(cursor, parts[index]);
     const info = await statOrNull(cursor);
     if (!info) return;
     if (info.isSymbolicLink()) {
@@ -2098,7 +2555,7 @@ async function assertExistingPathTopology(root, relative) {
 
 // src/lifecycle/manifest-store.ts
 import { readFile as readFile3, rmdir, unlink as unlink2 } from "node:fs/promises";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/lifecycle/manifest.ts
 function emptyManifest() {
@@ -2175,7 +2632,7 @@ async function removeEmptyManifest(target) {
   );
   if (await statOrNull(manifestPath)) await unlink2(manifestPath);
   try {
-    await rmdir(path6.join(target.root, ".agent-toolkit"));
+    await rmdir(path7.join(target.root, ".agent-toolkit"));
   } catch (error) {
     if (!["ENOENT", "ENOTEMPTY"].includes(errorCode(error) ?? "")) throw error;
   }
@@ -2183,9 +2640,9 @@ async function removeEmptyManifest(target) {
 
 // src/lifecycle/apply.ts
 async function createExclusive(file, bytes) {
-  const temp = path7.join(
-    path7.dirname(file),
-    `.${path7.basename(file)}.${randomUUID2()}.tmp`
+  const temp = path8.join(
+    path8.dirname(file),
+    `.${path8.basename(file)}.${randomUUID2()}.tmp`
   );
   try {
     await writeFile2(temp, bytes, { flag: "wx", mode: 384 });
@@ -2200,7 +2657,7 @@ async function applyAction(manifest, item, file) {
     Reflect.deleteProperty(manifest.files, item.path);
     return;
   }
-  await mkdir2(path7.dirname(file), { recursive: true });
+  await mkdir2(path8.dirname(file), { recursive: true });
   if (item.before === null) {
     await createExclusive(file, item.bytes);
   } else {
@@ -2316,11 +2773,11 @@ function planVerification(manifest, observed) {
 }
 
 // src/lifecycle/preflight.ts
-import path9 from "node:path";
+import path10 from "node:path";
 import { readdir as readdir3, readFile as readFile4 } from "node:fs/promises";
 
 // src/lifecycle/topology.ts
-import path8 from "node:path";
+import path9 from "node:path";
 function assertPlannedTopology(states) {
   for (let index = 0; index < states.length; index++) {
     for (let otherIndex = index + 1; otherIndex < states.length; otherIndex++) {
@@ -2336,13 +2793,13 @@ function assertPlannedTopology(states) {
     destinations.push({
       target: state.target.id,
       relative: MANIFEST,
-      full: path8.join(state.target.root, ...MANIFEST.split("/"))
+      full: path9.join(state.target.root, ...MANIFEST.split("/"))
     });
     for (const [relative] of state.target.files) {
       destinations.push({
         target: state.target.id,
         relative,
-        full: path8.join(state.target.root, ...relative.split("/"))
+        full: path9.join(state.target.root, ...relative.split("/"))
       });
     }
   }
@@ -2376,7 +2833,7 @@ async function assertSafeDestination(root, relative, allowedPaths, writable) {
   if (writable) await assertWritable(root, relative);
 }
 async function physicalRoot(target, roots) {
-  if (!path9.isAbsolute(target.root)) {
+  if (!path10.isAbsolute(target.root)) {
     throw Error(`Target root must be absolute: ${target.root}`);
   }
   const root = await physicalDirectory(target.root);
@@ -2480,9 +2937,116 @@ function frontmatterIdentity(bytes, field) {
   }
   return void 0;
 }
+function decodeTomlBasicString(value, multiline = false) {
+  let decoded = "";
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    if (character !== "\\") {
+      decoded += character;
+      continue;
+    }
+    const escape = value[++index];
+    if (multiline && escape === "\n") {
+      while (/[\t \n]/.test(value[index + 1] ?? "")) index++;
+      continue;
+    }
+    const simple = {
+      b: "\b",
+      t: "	",
+      n: "\n",
+      f: "\f",
+      r: "\r",
+      '"': '"',
+      "\\": "\\"
+    };
+    if (escape in simple) {
+      decoded += simple[escape];
+      continue;
+    }
+    const length = escape === "u" ? 4 : escape === "U" ? 8 : 0;
+    if (!length) throw Error(`Cannot parse TOML identity escape: \\${escape}`);
+    const encoded = value.slice(index + 1, index + length + 1);
+    if (!new RegExp(`^[0-9A-Fa-f]{${length}}$`).test(encoded)) {
+      throw Error("Cannot parse TOML identity unicode escape");
+    }
+    decoded += String.fromCodePoint(Number.parseInt(encoded, 16));
+    index += length;
+  }
+  return decoded;
+}
+function tomlStringIdentity(value) {
+  const text = value.trimStart();
+  const delimiter = text.startsWith('"""') || text.startsWith("'''") ? text.slice(0, 3) : text[0] === '"' || text[0] === "'" ? text[0] : void 0;
+  if (!delimiter) throw Error("Cannot parse TOML identity scalar");
+  const start = delimiter.length;
+  const closing = text.indexOf(delimiter, start);
+  if (closing < 0) throw Error("Cannot parse TOML identity scalar");
+  const remainder = text.slice(closing + delimiter.length).trim();
+  if (remainder && !remainder.startsWith("#")) {
+    throw Error("Cannot parse TOML identity scalar");
+  }
+  const raw = text.slice(start, closing);
+  const multiline = delimiter.length === 3;
+  const normalized = multiline && raw.startsWith("\n") ? raw.slice(1) : raw;
+  return delimiter.startsWith('"') ? decodeTomlBasicString(normalized, multiline) : normalized;
+}
+function tomlQuotedKey(value) {
+  const quote = value[0];
+  if (quote !== '"' && quote !== "'") return void 0;
+  for (let index = 1; index < value.length; index++) {
+    if (quote === '"' && value[index] === "\\") {
+      index++;
+      continue;
+    }
+    if (value[index] !== quote) continue;
+    const raw = value.slice(1, index);
+    return {
+      key: quote === '"' ? decodeTomlBasicString(raw) : raw,
+      rest: value.slice(index + 1)
+    };
+  }
+  throw Error("Cannot parse TOML identity key");
+}
+function tomlAssignment(line) {
+  const trimmed = line.trimStart();
+  if (!trimmed || trimmed.startsWith("#")) return void 0;
+  if (trimmed.startsWith("[")) return { table: true };
+  const quoted = tomlQuotedKey(trimmed);
+  if (quoted) {
+    const match2 = quoted.rest.match(/^\s*=(.*)$/);
+    if (!match2) return void 0;
+    return { key: quoted.key, value: match2[1] };
+  }
+  const match = trimmed.match(/^([A-Za-z0-9_-]+)\s*=(.*)$/);
+  return match ? { key: match[1], value: match[2] } : void 0;
+}
+function tomlIdentity(bytes, field) {
+  const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const assignment = tomlAssignment(lines[index]);
+    if (!assignment) continue;
+    if ("table" in assignment) return void 0;
+    if (assignment.key !== field) continue;
+    let expression = assignment.value;
+    if (!expression.trimStart().startsWith('"""') && !expression.trimStart().startsWith("'''")) {
+      return tomlStringIdentity(expression);
+    }
+    for (let continuation = index + 1; continuation < lines.length; continuation++) {
+      expression += `
+${lines[continuation]}`;
+      const delimiter = expression.trimStart().slice(0, 3);
+      if (expression.trimStart().indexOf(delimiter, delimiter.length) >= delimiter.length) {
+        break;
+      }
+    }
+    return tomlStringIdentity(expression);
+  }
+  return void 0;
+}
 async function assertNoIdentityCollision(target, manifest) {
   for (const claim of target.identityClaims ?? []) {
-    const directory = path9.join(
+    const directory = path10.join(
       target.root,
       ...claim.directory.split("/").filter(Boolean)
     );
@@ -2503,7 +3067,7 @@ async function assertNoIdentityCollision(target, manifest) {
         if (child.isSymbolicLink() || !child.isDirectory() && !child.isFile()) {
           continue;
         }
-        const full = path9.join(current, child.name);
+        const full = path10.join(current, child.name);
         const relative = `${relativePrefix}${child.name}`;
         if (child.isDirectory()) await visit(full, `${relative}/`);
         else if (claim.extensions.some(
@@ -2521,10 +3085,8 @@ async function assertNoIdentityCollision(target, manifest) {
       if (target.files.has(entry.relative) || Object.hasOwn(manifest.files, entry.relative) || pending === entry.relative) {
         continue;
       }
-      const identity = frontmatterIdentity(
-        await readFile4(entry.full),
-        claim.field
-      );
+      const bytes = await readFile4(entry.full);
+      const identity = claim.format === "toml" ? tomlIdentity(bytes, claim.field) : frontmatterIdentity(bytes, claim.field);
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
           `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`
@@ -2700,7 +3262,7 @@ async function executeLifecycle(command, rendered, options = {}) {
 }
 
 // src/cli/args.ts
-import path10 from "node:path";
+import path11 from "node:path";
 var help = `Usage:
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
@@ -2708,8 +3270,10 @@ var help = `Usage:
 
 A complete local checkout is used when present; otherwise files are fetched from
 BraddlesUnravels/agent-toolkit@main. Override with --github and/or --ref.
-Implemented harnesses are copilot and claude-code; --harness defaults to
-copilot. Private repositories are not supported.`;
+Implemented harnesses are copilot, claude-code and codex; --harness defaults
+to copilot. Codex standards require explicit --accept-degraded because their
+references are not natively path-activated. Private repositories are not
+supported.`;
 var COMMANDS2 = ["install", "status", "verify", "uninstall"];
 var VALUE_FLAGS = ["--scope", "--repo", "--github", "--ref", "--harness"];
 function parseArgs(argv) {
@@ -2761,7 +3325,7 @@ function parseArgs(argv) {
   if (options.scope === "project" && !options.repo) {
     throw Error("--repo is required for project scope");
   }
-  if (options.repo && !path10.isAbsolute(options.repo)) {
+  if (options.repo && !path11.isAbsolute(options.repo)) {
     throw Error("--repo must be an absolute path");
   }
   if (options.scope === "user" && options.repo) {
@@ -2832,29 +3396,51 @@ function presentReport(options, report) {
 }
 
 // src/cli/target-root.ts
-async function resolveTargetRoot(adapter, options, environment) {
-  const {
-    root,
-    requiredDirectory,
-    conflictingRoots = []
-  } = adapter.locateRoot({
+async function resolveTargetRoots(adapter, options, environment) {
+  const locations = adapter.locateTargets({
     scope: options.scope,
     repo: options.repo,
     ...environment
   });
-  if (requiredDirectory && !(await statOrNull(requiredDirectory))?.isDirectory()) {
-    throw Error(`Repository directory does not exist: ${requiredDirectory}`);
-  }
-  const physicalRoot2 = await physicalDirectory(root);
-  for (const conflictingRoot of conflictingRoots) {
-    const physicalConflict = await physicalDirectory(conflictingRoot);
-    if (physicalConflict.toLowerCase() === physicalRoot2.toLowerCase()) {
+  const resolved = [];
+  const ids = /* @__PURE__ */ new Set();
+  const roots = /* @__PURE__ */ new Map();
+  for (const location2 of locations) {
+    if (ids.has(location2.id)) {
+      throw Error(`Adapter returned duplicate target ID: ${location2.id}`);
+    }
+    ids.add(location2.id);
+    if (location2.requiredDirectory && !(await statOrNull(location2.requiredDirectory))?.isDirectory()) {
       throw Error(
-        `Claude Code and Copilot user roots resolve to the same directory: ${physicalRoot2}`
+        `Repository directory does not exist: ${location2.requiredDirectory}`
       );
     }
+    const physicalRoot2 = await physicalDirectory(location2.root);
+    const rootKey = physicalRoot2.toLowerCase();
+    const existing = roots.get(rootKey);
+    if (existing) {
+      throw Error(
+        `${adapter.id} target roots resolve to the same directory: ${existing} and ${physicalRoot2}`
+      );
+    }
+    roots.set(rootKey, physicalRoot2);
+    for (const conflictingRoot of location2.conflictingRoots ?? []) {
+      const physicalConflict = await physicalDirectory(conflictingRoot);
+      if (physicalConflict.toLowerCase() === rootKey) {
+        throw Error(
+          `Harness user roots resolve to the same directory: ${physicalRoot2}`
+        );
+      }
+    }
+    resolved.push({
+      id: location2.id,
+      root: physicalRoot2,
+      allowedPaths: [...location2.allowedPaths],
+      protectedPaths: [...location2.protectedPaths ?? []]
+    });
   }
-  return physicalRoot2;
+  if (!resolved.length) throw Error(`${adapter.id} returned no target roots`);
+  return resolved;
 }
 
 // src/cli/main.ts
@@ -2873,17 +3459,20 @@ async function runCli(argv, environment) {
     return 0;
   }
   const adapter = resolveAdapter(options.harness);
-  const root = await resolveTargetRoot(adapter, options, {
+  const targetLocations = await resolveTargetRoots(adapter, options, {
     env,
     homeDirectory
   });
-  let rendered = emptyRenderResult(adapter.id, root);
+  let rendered = emptyRenderResult(adapter.id, targetLocations);
   if (options.command === "install") {
     const { source, description } = await acquireSource(options, {
       sourceRoot,
       fetchImpl
     });
-    rendered = renderSource(source, { harness: adapter.id, root });
+    rendered = renderSource(source, {
+      harness: adapter.id,
+      targetLocations
+    });
     for (const diagnostic of rendered.diagnostics ?? []) {
       error(`DIAGNOSTIC ${diagnostic}`);
     }
