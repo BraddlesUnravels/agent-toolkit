@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { CliOptions, LifecycleCommand } from "../contracts/types";
+import { isGithubRepository } from "../lifecycle/manifest";
 import { INSTALLER_VERSION } from "../version";
 
 export const help = `agent-toolkit installer ${INSTALLER_VERSION}
@@ -111,18 +112,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
     throw Error("--github and --ref only apply to install");
   }
 
-  if (options.github) {
-    const [owner, repository] = options.github.split("/");
-
-    if (
-      !/^[A-Za-z0-9-]+$/.test(owner) ||
-      !/^[A-Za-z0-9_.-]+$/.test(repository) ||
-      repository === "." ||
-      repository === ".."
-    ) {
-      throw Error("--github must be OWNER/REPO");
-    }
-  }
+  if (options.github && !isGithubRepository(options.github))
+    throw Error("--github must be OWNER/REPO");
 
   if (
     options.ref &&

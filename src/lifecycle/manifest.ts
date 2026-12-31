@@ -17,8 +17,21 @@ const SOURCE_KEYS = new Set([
   "commit",
   "installer",
 ]);
-const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
+
+export function isGithubRepository(value: string) {
+  const parts = value.split("/");
+  if (parts.length !== 2) return false;
+
+  const [owner, repository] = parts;
+  return (
+    /^[A-Za-z0-9-]+$/.test(owner) &&
+    /^[A-Za-z0-9_.-]+$/.test(repository) &&
+    repository !== "." &&
+    repository !== ".."
+  );
+}
+
 function hasControlCharacter(value: string) {
   for (let index = 0; index < value.length; index++) {
     const code = value.charCodeAt(index);
@@ -114,7 +127,7 @@ function parseManifestSource(value: unknown): ManifestSource {
 
   if (
     typeof value.repository !== "string" ||
-    !REPOSITORY.test(value.repository) ||
+    !isGithubRepository(value.repository) ||
     typeof value.ref !== "string" ||
     !/^[\w./-]+$/.test(value.ref) ||
     value.ref.includes("..")

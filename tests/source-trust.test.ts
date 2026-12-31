@@ -5,6 +5,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 
 import { acquireSource } from "../src/app/acquire";
+import { parseArgs } from "../src/cli/args";
 import { runCli } from "../src/cli/main";
 import { presentReport } from "../src/cli/report";
 import type { LifecycleReport } from "../src/contracts/types";
@@ -130,6 +131,67 @@ test("should accept only a complete local checkout marker", async () => {
     );
     assert.equal(calls.length, 0);
     assert.equal(result.source.revision, "local");
+  });
+});
+
+test("should enforce the package.json size boundary before reading it", async () => {
+  await withTemporaryRoot("agent-toolkit-package-limit-", async (root) => {
+    const installerPath = await checkoutRoot(root);
+    const packagePath = path.join(root, "package.json");
+    const marker = JSON.stringify({ name: "agent-toolkit" });
+    await writeFile(
+      packagePath,
+      marker + " ".repeat(64 * 1024 - Buffer.byteLength(marker)),
+    );
+
+    const boundaryCalls: string[] = [];
+    const boundary = await acquireSource(
+      { github: undefined, ref: undefined },
+      {
+        sourceRoot: root,
+        installerPath,
+        fetchImpl: archiveFetch(await currentArchive(), boundaryCalls),
+      },
+    );
+    assert.equal(boundary.source.revision, "local");
+    assert.equal(boundaryCalls.length, 0);
+
+    await writeFile(packagePath, `${marker}${" ".repeat(64 * 1024)}`);
+    const oversizedCalls: string[] = [];
+    const oversized = await acquireSource(
+      { github: undefined, ref: undefined },
+      {
+        sourceRoot: root,
+        installerPath,
+        fetchImpl: archiveFetch(await currentArchive(), oversizedCalls),
+      },
+    );
+    assert.equal(oversized.source.revision, "main");
+    assert.equal(oversizedCalls.length, 1);
+  });
+});
+
+test("should reject duplicate package.json keys", async () => {
+  await withTemporaryRoot("agent-toolkit-package-duplicates-", async (root) => {
+    const installerPath = await checkoutRoot(root);
+    for (const packageJson of [
+      '{"name":"other","name":"agent-toolkit"}',
+      '{"name":"agent-toolkit","nested":{"value":1,"val\\u0075e":2}}',
+      '{"name":"other","na\\u006de":"agent-toolkit"}',
+    ]) {
+      await writeFile(path.join(root, "package.json"), packageJson);
+      const calls: string[] = [];
+      const result = await acquireSource(
+        { github: undefined, ref: undefined },
+        {
+          sourceRoot: root,
+          installerPath,
+          fetchImpl: archiveFetch(await currentArchive(), calls),
+        },
+      );
+      assert.equal(result.source.revision, "main");
+      assert.equal(calls.length, 1);
+    }
   });
 });
 
@@ -403,6 +465,57 @@ test("should reject every invalid manifest source shape", () => {
     );
   assert.doesNotThrow(() => parseManifest({ ...base, source: valid }, target));
   assert.doesNotThrow(() => parseManifest({ ...base }, target));
+});
+
+test("should match CLI and manifest GitHub repository validation", () => {
+  const target = { allowedPaths: ["agents/"], protectedPaths: [] };
+  const base = {
+    version: 1,
+    files: {},
+    pending: null,
+  };
+  const valid = ["owner/repo", "Owner-1/repo.name_1", "owner/.agent-toolkit"];
+  const invalid = [
+    "../repo",
+    "owner/.",
+    "owner/..",
+    "owner//repo",
+    "owner/repo/extra",
+    "owner_name/repo",
+    "not-a-repository",
+    "/repo",
+    "owner/",
+  ];
+
+  const args = (repository: string) => [
+    "install",
+    "--scope",
+    "user",
+    "--github",
+    repository,
+  ];
+  const manifest = (repository: string) => ({
+    ...base,
+    source: {
+      kind: "github",
+      repository,
+      ref: "main",
+      commit: null,
+      installer: "0.0.0-dev",
+    },
+  });
+
+  for (const repository of valid) {
+    assert.doesNotThrow(() => parseArgs(args(repository)));
+    assert.doesNotThrow(() => parseManifest(manifest(repository), target));
+  }
+  for (const repository of invalid) {
+    assert.throws(() => parseArgs(args(repository)), /--github must be/);
+    assert.throws(
+      () => parseManifest(manifest(repository), target),
+      /Invalid manifest source record/,
+    );
+  }
 });
 
 test("should print the installer version in --version and help", async () => {

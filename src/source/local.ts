@@ -6,6 +6,8 @@ import { statOrNull } from "../shared/fs";
 import { isRecord } from "../shared/util";
 import { CANONICAL_ROOTS } from "../compiler/constants";
 
+export const MAX_PACKAGE_JSON_BYTES = 64 * 1024;
+
 export async function readLocalTree(
   directory: string,
   prefix = "",
@@ -92,6 +94,50 @@ async function installerBelongsToCheckout(
   }
 }
 
+function hasDuplicateJsonKeys(json: string) {
+  const containers: Array<{
+    closer: "}" | "]";
+    keys: Set<string> | null;
+    expectingKey: boolean;
+  }> = [];
+
+  for (let index = 0; index < json.length; index++) {
+    const character = json[index];
+
+    if (character === '"') {
+      const start = index++;
+      while (index < json.length && json[index] !== '"') {
+        if (json[index] === "\\") index++;
+        index++;
+      }
+      if (index >= json.length) return false;
+
+      const container = containers.at(-1);
+      if (container?.keys && container.expectingKey) {
+        const key = JSON.parse(json.slice(start, index + 1)) as unknown;
+        if (typeof key !== "string" || container.keys.has(key)) return true;
+        container.keys.add(key);
+        container.expectingKey = false;
+      }
+      continue;
+    }
+
+    if (character === "{") {
+      containers.push({ closer: "}", keys: new Set(), expectingKey: true });
+    } else if (character === "[") {
+      containers.push({ closer: "]", keys: null, expectingKey: false });
+    } else if (character === "}" || character === "]") {
+      const container = containers.at(-1);
+      if (container?.closer === character) containers.pop();
+    } else if (character === ",") {
+      const container = containers.at(-1);
+      if (container?.keys) container.expectingKey = true;
+    }
+  }
+
+  return false;
+}
+
 export async function isToolkitCheckout(
   sourceRoot: string,
   installerPath?: string,
@@ -110,6 +156,7 @@ export async function isToolkitCheckout(
     root.isSymbolicLink() ||
     !packageFile?.isFile() ||
     packageFile.isSymbolicLink() ||
+    packageFile.size > MAX_PACKAGE_JSON_BYTES ||
     !srcDirectory?.isDirectory() ||
     srcDirectory.isSymbolicLink() ||
     !mainFile?.isFile() ||
@@ -120,9 +167,12 @@ export async function isToolkitCheckout(
 
   let packageValue: unknown;
   try {
-    packageValue = JSON.parse(
-      await readFile(path.join(sourceRoot, "package.json"), "utf8"),
-    ) as unknown;
+    const packageJson = await readFile(
+      path.join(sourceRoot, "package.json"),
+      "utf8",
+    );
+    if (hasDuplicateJsonKeys(packageJson)) return false;
+    packageValue = JSON.parse(packageJson) as unknown;
   } catch {
     return false;
   }
