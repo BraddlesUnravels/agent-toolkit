@@ -18,3 +18,4 @@ Use tests to establish confidence in affected behaviour, with effort proportiona
 - Do not weaken assertions, skip tests, or update snapshots solely to make failures disappear. Investigate failures and distinguish regressions from pre-existing problems.
 - Run focused relevant tests first, expanding verification when the change warrants it. Do not add tests or run expensive suites for changes they cannot meaningfully validate.
 - Keep test changes within scope and clean up temporary fixtures or artefacts created during testing.
+- Every new or modified test case description must begin with lowercase should  and describe observable behaviour. For example, it("should reject an expired token", ...). This applies to unit, integration and regression tests. Suite-level describe() titles may identify the component or behaviour under test.

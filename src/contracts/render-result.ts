@@ -88,6 +88,8 @@ export function validateRenderResult(
             !claim.directory.endsWith("/") ||
             typeof claim.field !== "string" ||
             !claim.field ||
+            (claim.format !== undefined &&
+              !oneOf(["frontmatter", "toml"], claim.format)) ||
             !Array.isArray(claim.extensions) ||
             !claim.extensions.length ||
             claim.extensions.some(

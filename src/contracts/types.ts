@@ -97,7 +97,15 @@ export interface RenderTarget {
     field: string;
     extensions: string[];
     values: string[];
+    format?: "frontmatter" | "toml";
   }>;
+}
+
+export interface TargetLocation {
+  id: string;
+  root: string;
+  allowedPaths: readonly string[];
+  protectedPaths?: readonly string[];
 }
 
 export interface RenderResult {
@@ -115,6 +123,7 @@ export interface RenderContext {
   harness?: string;
   root?: string;
   targetId?: string;
+  targetLocations?: TargetLocation[];
   sourceRevision?: string;
   allowedPaths?: string[];
   protectedPaths?: string[];
@@ -164,11 +173,14 @@ export interface RootRequest {
 export interface HarnessAdapter {
   id: string;
   allowedPaths: readonly string[];
-  locateRoot(request: RootRequest): {
+  locateTargets(request: RootRequest): Array<{
+    id: string;
     root: string;
+    allowedPaths: readonly string[];
+    protectedPaths?: readonly string[];
     requiredDirectory?: string;
     conflictingRoots?: string[];
-  };
+  }>;
   render(ir: ToolkitIR, context?: RenderContext): RenderResult;
 }
 

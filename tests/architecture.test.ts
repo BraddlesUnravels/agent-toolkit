@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { renderCopilot } from "../src/adapters/copilot/index";
+import { renderCodex } from "../src/adapters/codex/index";
 import { resolveAdapter } from "../src/adapters/index";
 import { compileToolkitDirectory } from "../src/app/prepare";
 import { extractToolkitArchive } from "../src/source/archive";
@@ -130,7 +131,7 @@ test("relative imports never carry file extensions", async () => {
   }
 });
 
-test("adapters are filesystem-free and render deterministically from ToolkitIR", async () => {
+test("should keep adapters filesystem-free and render deterministically from ToolkitIR", async () => {
   for (const file of await sourceFiles(path.join(SRC, "adapters"))) {
     for (const specifier of await importsOf(file)) {
       assert.ok(
@@ -143,11 +144,18 @@ test("adapters are filesystem-free and render deterministically from ToolkitIR",
   const first = renderCopilot(ir);
   const second = renderCopilot(structuredClone(ir));
   assert.deepEqual([...first.files.keys()], [...second.files.keys()]);
+  const firstCodex = renderCodex(ir);
+  const secondCodex = renderCodex(structuredClone(ir));
+  assert.deepEqual(
+    firstCodex.targets.map((target) => [...target.files.keys()]),
+    secondCodex.targets.map((target) => [...target.files.keys()]),
+  );
 });
 
-test("harness selection is independent of compilation and rejects unknown harnesses", () => {
+test("should select a harness independently and reject unknown adapters", () => {
   assert.equal(resolveAdapter("copilot").id, "copilot");
   assert.equal(resolveAdapter("claude-code").id, "claude-code");
+  assert.equal(resolveAdapter("codex").id, "codex");
   assert.throws(() => resolveAdapter("nope"), /Unsupported harness/);
 });
 

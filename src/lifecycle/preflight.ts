@@ -160,6 +160,149 @@ function frontmatterIdentity(bytes: Buffer, field: string) {
   return undefined;
 }
 
+function decodeTomlBasicString(value: string, multiline = false) {
+  let decoded = "";
+
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    if (character !== "\\") {
+      decoded += character;
+      continue;
+    }
+
+    const escape = value[++index];
+    if (multiline && escape === "\n") {
+      while (/[\t \n]/.test(value[index + 1] ?? "")) index++;
+      continue;
+    }
+    const simple: Record<string, string> = {
+      b: "\b",
+      t: "\t",
+      n: "\n",
+      f: "\f",
+      r: "\r",
+      '"': '"',
+      "\\": "\\",
+    };
+    if (escape in simple) {
+      decoded += simple[escape];
+      continue;
+    }
+
+    const length = escape === "u" ? 4 : escape === "U" ? 8 : 0;
+    if (!length) throw Error(`Cannot parse TOML identity escape: \\${escape}`);
+    const encoded = value.slice(index + 1, index + length + 1);
+    if (!new RegExp(`^[0-9A-Fa-f]{${length}}$`).test(encoded)) {
+      throw Error("Cannot parse TOML identity unicode escape");
+    }
+    decoded += String.fromCodePoint(Number.parseInt(encoded, 16));
+    index += length;
+  }
+
+  return decoded;
+}
+
+function tomlStringIdentity(value: string) {
+  const text = value.trimStart();
+  const delimiter =
+    text.startsWith('"""') || text.startsWith("'''")
+      ? text.slice(0, 3)
+      : text[0] === '"' || text[0] === "'"
+        ? text[0]
+        : undefined;
+  if (!delimiter) throw Error("Cannot parse TOML identity scalar");
+
+  const start = delimiter.length;
+  const closing = text.indexOf(delimiter, start);
+  if (closing < 0) throw Error("Cannot parse TOML identity scalar");
+  const remainder = text.slice(closing + delimiter.length).trim();
+  if (remainder && !remainder.startsWith("#")) {
+    throw Error("Cannot parse TOML identity scalar");
+  }
+
+  const raw = text.slice(start, closing);
+  const multiline = delimiter.length === 3;
+  const normalized = multiline && raw.startsWith("\n") ? raw.slice(1) : raw;
+  return delimiter.startsWith('"')
+    ? decodeTomlBasicString(normalized, multiline)
+    : normalized;
+}
+
+function tomlQuotedKey(value: string) {
+  const quote = value[0];
+  if (quote !== '"' && quote !== "'") return undefined;
+
+  for (let index = 1; index < value.length; index++) {
+    if (quote === '"' && value[index] === "\\") {
+      index++;
+      continue;
+    }
+    if (value[index] !== quote) continue;
+
+    const raw = value.slice(1, index);
+    return {
+      key: quote === '"' ? decodeTomlBasicString(raw) : raw,
+      rest: value.slice(index + 1),
+    };
+  }
+
+  throw Error("Cannot parse TOML identity key");
+}
+
+function tomlAssignment(line: string) {
+  const trimmed = line.trimStart();
+  if (!trimmed || trimmed.startsWith("#")) return undefined;
+  if (trimmed.startsWith("[")) return { table: true } as const;
+
+  const quoted = tomlQuotedKey(trimmed);
+  if (quoted) {
+    const match = quoted.rest.match(/^\s*=(.*)$/);
+    if (!match) return undefined;
+    return { key: quoted.key, value: match[1] };
+  }
+
+  const match = trimmed.match(/^([A-Za-z0-9_-]+)\s*=(.*)$/);
+  return match ? { key: match[1], value: match[2] } : undefined;
+}
+
+function tomlIdentity(bytes: Buffer, field: string) {
+  const text = bytes.toString("utf8").replaceAll("\r\n", "\n");
+  const lines = text.split("\n");
+
+  for (let index = 0; index < lines.length; index++) {
+    const assignment = tomlAssignment(lines[index]);
+    if (!assignment) continue;
+    if ("table" in assignment) return undefined;
+    if (assignment.key !== field) continue;
+
+    let expression = assignment.value;
+    if (
+      !expression.trimStart().startsWith('"""') &&
+      !expression.trimStart().startsWith("'''")
+    ) {
+      return tomlStringIdentity(expression);
+    }
+
+    for (
+      let continuation = index + 1;
+      continuation < lines.length;
+      continuation++
+    ) {
+      expression += `\n${lines[continuation]}`;
+      const delimiter = expression.trimStart().slice(0, 3);
+      if (
+        expression.trimStart().indexOf(delimiter, delimiter.length) >=
+        delimiter.length
+      ) {
+        break;
+      }
+    }
+    return tomlStringIdentity(expression);
+  }
+
+  return undefined;
+}
+
 async function assertNoIdentityCollision(
   target: RenderTarget,
   manifest: TargetState["manifest"],
@@ -224,10 +367,11 @@ async function assertNoIdentityCollision(
         continue;
       }
 
-      const identity = frontmatterIdentity(
-        await readFile(entry.full),
-        claim.field,
-      );
+      const bytes = await readFile(entry.full);
+      const identity =
+        claim.format === "toml"
+          ? tomlIdentity(bytes, claim.field)
+          : frontmatterIdentity(bytes, claim.field);
       if (identity && expected.has(identity.toLowerCase())) {
         throw Error(
           `Native ${claim.field} collision: ${entry.relative} declares ${JSON.stringify(identity)}`,

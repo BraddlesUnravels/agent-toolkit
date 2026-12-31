@@ -7,7 +7,7 @@
     "instructions/core/agent-operations.instructions.md": "1eb8b39df59f0e1593d2211607b6feeddd156ea27c0dcd67989f13a450a378fc",
     "instructions/core/implementation-readability.instructions.md": "a61643564b0db51ef3b514c7b06ce356f67dc12071b6457c8aa2b09b1b01f6d3",
     "instructions/core/review-verification.instructions.md": "d1f95d44b9bb4950289b461e6d3d095be519a9d92e75adc9f3a0bcaf6b6e7ed7",
-    "instructions/core/test-design.instructions.md": "19fe30006739410f0c59ff1664da217881eed50700d59f5d107827d2cd58a38b",
+    "instructions/core/test-design.instructions.md": "692fd45bb567c783caa131d38fba8ea9de5fed98f52ae7635b4069a43d772afb",
     "instructions/engineering/api-contracts.instructions.md": "0879a1680b62c68705f52b11c312cd4c9121cc5799193ff18405b72bd03aabcc",
     "instructions/engineering/application-security.instructions.md": "9c803d10e4f59446678ab266968ac9d21a9d36caad01da09e1531ddd3105bb6b",
     "instructions/engineering/async-reliability.instructions.md": "e719fcde19e72258731451ec86acf197a6865cde47785f3d6321b67084cbe085",

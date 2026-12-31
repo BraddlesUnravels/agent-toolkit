@@ -1,14 +1,16 @@
 
 # Activation Matrix
 
-This document describes how the Agent Toolkit's instructions, skills and custom agents are intended to be discovered and applied by GitHub Copilot CLI.
+This document describes how the Agent Toolkit's instructions, skills and
+custom agents are intended to be discovered and applied by GitHub Copilot CLI,
+Claude Code and OpenAI Codex.
 
 It distinguishes configured applicability from actual runtime activation.
 
-The canonical component directories and metadata are authoritative. The Copilot
-adapter translates them into native `*.instructions.md` and `*.agent.md` files.
-This matrix documents the current toolkit; it does not independently establish
-that Copilot has loaded or invoked every component.
+The canonical component directories and metadata are authoritative. Each
+adapter translates them into its own native file contract where one exists.
+This matrix does not independently establish that any harness has loaded or
+invoked every component.
 
 ## Activation model
 
@@ -19,6 +21,11 @@ The toolkit has three component types.
 | Instructions | File-path matching through `applyTo` | Apply relevant engineering guidance to matching files. |
 | Skills | Skill description and task relevance | Load specialist guidance when needed. |
 | Agents | Agent description and delegation eligibility | Delegate when a distinct responsibility or independent context justifies it. |
+
+Copilot and Claude Code have documented path-scoped rule mechanisms. Codex has
+directory-chained `AGENTS.md` instructions but no equivalent file-glob
+mechanism. The Codex adapter therefore installs standard bodies as references,
+with manual activation recorded as `degraded`.
 
 The toolkit aims to maximise useful guidance relative to its context and coordination costs.
 
@@ -492,6 +499,25 @@ skill read a nested resource. Automatic routing remains model-dependent.
 Record the Copilot CLI version when evaluating behaviour. These observations
 do not certify another CLI version.
 
+### Codex-specific activation state
+
+Codex custom agents and Agent Skills have documented native locations. Runtime
+discovery and selection are still `unverified` until tested in an isolated Codex
+installation. Codex standards are different:
+
+| Codex artifact | Activation state |
+| --- | --- |
+| `.codex/agents/<id>.toml` or `$CODEX_HOME/agents/<id>.toml` | Native configured agent; discovery and delegation require runtime verification |
+| `.agents/skills/<name>/` or `$HOME/.agents/skills/<name>/` | Native skill tree; explicit or implicit selection requires runtime verification |
+| `agent-toolkit/standards/<id>/REFERENCE.md` | Not automatically discovered |
+| `agent-toolkit/INDEX.md` | Manual reference index, not an active instruction source |
+
+Codex `AGENTS.md` files are selected by directory, with at most one instruction
+candidate per directory and no canonical glob matching. The toolkit installer
+does not write one. A user who manually opts in must accept that copying a
+standard into an `AGENTS.md` can broaden its original file-path scope to the
+applicable directory chain.
+
 ## 7. Scope and precedence considerations
 
 Personal and project installations can both contribute applicable guidance.
@@ -512,7 +538,10 @@ Prefer a single installation scope unless distribution requirements justify both
 - Skill and agent descriptions support routing but do not guarantee selection.
 - Filesystem verification does not establish runtime activation.
 - Copilot CLI behaviour may change between versions.
-- The toolkit currently supports GitHub Copilot CLI only.
+- Codex standard activation is degraded and requires explicit acknowledgement
+  plus manual `AGENTS.md` opt-in.
+- Codex agent metadata cannot enforce the canonical per-agent capability
+  allowlist; parent sandbox and approval settings control enforcement.
 
 Future harness adapters should preserve the underlying engineering guidance while translating platform-specific discovery and activation metadata.
 
@@ -535,3 +564,4 @@ documented separately in [the Copilot adapter evidence](adapters/copilot-cli.md#
 - [Installation](installation.md)
 - [Authoring Principles](../AUTHORING_PRINCIPLES.md)
 - [GitHub Copilot documentation](https://docs.github.com/en/copilot)
+- [Codex adapter evidence](adapters/codex.md)
