@@ -215,7 +215,11 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
     }),
     {
       root: "/config/claude",
-      conflictingRoots: [path.join(home, ".copilot")],
+      conflictingRoots: [
+        path.join(home, ".copilot"),
+        path.join(home, ".codex"),
+        path.join(home, ".agents"),
+      ],
     },
   );
   assert.deepEqual(
@@ -229,7 +233,7 @@ test("Claude Code roots respect project and user configuration boundaries", asyn
     }),
     {
       root: "/config/claude",
-      conflictingRoots: [],
+      conflictingRoots: [path.join(home, ".codex"), path.join(home, ".agents")],
     },
   );
   assert.throws(
