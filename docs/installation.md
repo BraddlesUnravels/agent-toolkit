@@ -1,16 +1,21 @@
-# Installation — GitHub Copilot CLI
+# Installation
 
-Install the [Agent Toolkit](../README.md) as native GitHub Copilot CLI agents, skills and path-specific instructions. The installer is a single Node.js script; it supports user and project scope, local or public-GitHub sources, previews, repeatable updates and managed removal.
+Install the [Agent Toolkit](../README.md) for GitHub Copilot CLI, Claude Code or
+OpenAI Codex. The installer is a single Node.js script; it supports user and
+project scope, local or public-GitHub sources, previews, repeatable updates and
+managed removal.
 
 `--harness` selects the renderer. It defaults to `copilot`; `--harness copilot`
 is explicit but otherwise identical. `claude-code` and `codex` currently fail
-closed as unsupported adapters. Installation never targets several harnesses
-implicitly.
+are implemented adapters. Installation never targets several harnesses
+implicitly. Codex standards are non-native references and require explicit
+`--accept-degraded`.
 
 ## Requirements
 
 - **Node.js 24 LTS or newer** to run the installer.
-- **GitHub Copilot CLI** to use the installed components (the installer does not install Copilot CLI).
+- The selected **Copilot CLI, Claude Code or Codex CLI** to use the installed
+  components. The installer does not install those CLIs.
 - A network connection for standalone remote installation, or a complete local toolkit checkout.
 
 No npm dependencies, Git clone, GitHub Release or fixed commit SHA are needed for the **public-repository remote workflow**. Review third-party scripts before executing them.
@@ -53,7 +58,12 @@ node install.mjs install --scope project --repo /absolute/path/to/my-project --d
 node install.mjs install --scope project --repo /absolute/path/to/my-project
 ```
 
-This installs into `/absolute/path/to/my-project/.github/`. The command does not require the target directory to be a Git repository, but committing those generated files is the consuming project's decision.
+The Copilot example installs into `/absolute/path/to/my-project/.github/`.
+Select `--harness claude-code` for `.claude/`, or `--harness codex` for
+`.codex/` and `.agents/`. Codex project agents may require the project to be
+trusted by Codex. The command does not require the target directory to be a
+Git repository, but committing generated files is the consuming project's
+decision.
 
 ### Use a local toolkit checkout
 
@@ -99,6 +109,32 @@ or overwrite/create `copilot-instructions.md`. It does not manage CLI
 credentials, `AGENTS.md`, `CLAUDE.md`, settings, MCP servers, hooks, permissions
 or sessions.
 
+### Codex destinations and acknowledgement
+
+| Component | User scope | Project scope |
+| --- | --- | --- |
+| Agents | `$CODEX_HOME/agents/*.toml` | `<repo>/.codex/agents/*.toml` |
+| Skills | `~/.agents/skills/<name>/SKILL.md` | `<repo>/.agents/skills/<name>/SKILL.md` |
+| Standard references | `$CODEX_HOME/agent-toolkit/standards/` | `<repo>/.codex/agent-toolkit/standards/` |
+| Index | `$CODEX_HOME/agent-toolkit/INDEX.md` | `<repo>/.codex/agent-toolkit/INDEX.md` |
+| Ownership | One manifest in each physical root | One manifest in each physical root |
+
+`CODEX_HOME` defaults to `~/.codex` and must be absolute when explicitly set.
+Codex's agent and skill destinations are native. Its standard files are owned
+references only: Codex does not natively match the canonical globs. The
+installer never creates or edits `AGENTS.md`, so install with the explicit
+acknowledgement:
+
+```bash
+node install.mjs install --scope user --harness codex \
+  --accept-degraded
+```
+
+To opt in, read the generated index and copy selected standard body text into
+an `AGENTS.md` you control. Check the resulting directory scope because an
+`AGENTS.md` applies by directory chain, not by filename glob. You must also
+remove that manually copied text when you uninstall or change scope.
+
 ## Inspect, update, verify and uninstall
 
 All lifecycle commands use the same `--scope` and (for project scope) `--repo`.
@@ -108,6 +144,7 @@ All lifecycle commands use the same `--scope` and (for project scope) `--repo`.
 | Preview install/update | `node install.mjs install --scope user --dry-run` |
 | Install/update | `node install.mjs install --scope user` |
 | Explicit Copilot selection | `node install.mjs install --scope user --harness copilot` |
+| Explicit Codex selection | `node install.mjs install --scope user --harness codex --accept-degraded` |
 | Report managed-file status | `node install.mjs status --scope user` |
 | Check managed-file integrity | `node install.mjs verify --scope user` |
 | Preview removal | `node install.mjs uninstall --scope user --dry-run` |
@@ -135,6 +172,8 @@ node install.mjs install --scope user --accept-degraded
 
 Copilot currently has no required degraded or unsupported semantics, so normal
 commands do not need this flag. `--accept-degraded` is install-only.
+Codex requires the flag because standard activation is a documented degradation
+and per-agent capability allowlists cannot be enforced natively.
 
 ### Ownership and conflict protection
 
@@ -170,6 +209,18 @@ After updating an instruction file, start a new session (or resume one after exi
 
 **Installed ≠ discovered ≠ applied ≠ automatically invoked.** Use [the activation matrix](activation-matrix.md) and representative tasks to assess instruction applicability and skill/agent routing. Copilot's decision to invoke an eligible agent or skill is not deterministic.
 
+## Confirm discovery in Codex
+
+Codex runtime verification is version-specific. In a fresh isolated session:
+
+1. Inspect custom-agent discovery and delegate at least one task.
+2. Run `/skills` or explicitly invoke a toolkit skill with `$name`.
+3. Inspect the active `AGENTS.md` instruction sources.
+4. Use matching and nonmatching path controls when manually wiring a standard.
+
+The generated `INDEX.md` and `REFERENCE.md` files are never proof of automatic
+standard activation. See [Codex adapter evidence](adapters/codex.md).
+
 ## Scope overlaps and limitations
 
 - Personal and project instructions can both apply in one session; **project instructions do not generally override personal instructions**. Installing the toolkit at both scopes may increase prompt context or create conflicting guidance.
@@ -179,6 +230,11 @@ After updating an instruction file, start a new session (or resume one after exi
 - Canonical metadata validation rejects unknown or contradictory fields before
   Copilot rendering. Copilot `applyTo` exists only in generated output.
 - Private GitHub archives, concurrent destination modification and automatic behavioural verification are outside this installer's current guarantees.
+- Codex custom-agent metadata does not create a per-agent sandbox. Parent
+  sandbox and approval settings govern the session.
+- Codex project custom agents may be ignored until the project is trusted.
+- Do not install the same toolkit skills at user and project scope without
+  reviewing duplicate-name behavior.
 
 ## References
 
@@ -186,3 +242,6 @@ After updating an instruction file, start a new session (or resume one after exi
 - [Copilot CLI agent skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)
 - [Copilot CLI custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions)
 - [Copilot CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
+- [Codex custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+- [Codex AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
+- [Codex skills](https://learn.chatgpt.com/docs/build-skills)

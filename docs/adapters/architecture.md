@@ -111,9 +111,17 @@ content.
 | Path standard | native `paths` frontmatter, without broadening activation |
 | Skill | unchanged `skills/<name>/` tree |
 
-Copilot and Claude Code are implemented in the fixed adapter registry. Codex
-remains unsupported. `--harness` defaults to Copilot and never installs more
-than one harness implicitly.
+| Canonical concept | Codex output |
+| --- | --- |
+| Agent | `$CODEX_HOME/agents/<id>.toml` or `.codex/agents/<id>.toml` |
+| Agent tools | omitted per-agent restriction; parent tools, sandbox and approvals govern execution |
+| Standard | non-executable `agent-toolkit/standards/<id>/REFERENCE.md` plus an index |
+| Skill | unchanged `$HOME/.agents/skills/<name>/` or `.agents/skills/<name>/` tree |
+
+Copilot, Claude Code and Codex are implemented in the fixed adapter registry.
+`--harness` defaults to Copilot and never installs more than one harness
+implicitly. Codex standards use the developer-approved degraded reference
+strategy, so a full install requires `--accept-degraded`.
 
 ## Shared lifecycle
 
@@ -168,6 +176,14 @@ fail if the committed file is not byte-identical to a fresh build.
 never imports an adapter and adapters never touch the filesystem. Relative
 imports are extensionless. The Claude adapter is registered in `src/adapters/index.ts`; no parallel
 installer or lifecycle implementation is used.
+
+The trusted CLI now resolves an adapter's complete target-location set before
+rendering or inspecting ownership. The lifecycle remains harness-independent:
+single-root adapters return one target, while Codex returns distinct skill and
+Codex-home roots. Install renders all targets from source; status, verify and
+uninstall construct empty files from the same locations without acquiring an
+archive. All roots are preflighted together, with one version 1 manifest and
+pending journal per physical root.
 
 ## Third-party package evaluation
 
