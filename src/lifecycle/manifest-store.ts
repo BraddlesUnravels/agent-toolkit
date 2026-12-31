@@ -6,6 +6,7 @@ import { errorCode } from "../shared/util";
 import { MANIFEST } from "./constants";
 import { statOrNull } from "../shared/fs";
 import { atomicWrite, destination } from "./fs";
+import { rememberPendingRoot } from "./journal";
 import { emptyManifest, parseManifest, serializeManifest } from "./manifest";
 
 export async function readManifest(
@@ -15,10 +16,24 @@ export async function readManifest(
 
   if (!(await statOrNull(file))) return emptyManifest();
 
-  return parseManifest(
-    JSON.parse(await readFile(file, "utf8")) as unknown,
-    target,
-  );
+  const contents = await readFile(file, "utf8");
+  let manifest: OwnershipManifest;
+
+  try {
+    manifest = parseManifest(JSON.parse(contents) as unknown, target);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw Error(
+      `Invalid ownership manifest at ${file}: ${reason}. ` +
+        "The installer will not modify this target until the manifest is " +
+        "repaired or restored. See " +
+        "docs/installation.md#recovering-from-a-damaged-manifest",
+      { cause },
+    );
+  }
+
+  if (manifest.pending) rememberPendingRoot(manifest.pending, target.root);
+  return manifest;
 }
 
 export async function saveManifest(
@@ -28,6 +43,7 @@ export async function saveManifest(
   await atomicWrite(
     await destination(target.root, MANIFEST, target.allowedPaths),
     serializeManifest(manifest),
+    { mode: 0o600 },
   );
 }
 

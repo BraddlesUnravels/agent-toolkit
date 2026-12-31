@@ -1,19 +1,16 @@
 import path from "node:path";
 
 import type { RootRequest } from "../../contracts/types";
+import {
+  claudeCodeHome,
+  codexHome,
+  codexUserSkillsRoot,
+  conflictingHomes,
+  copilotHome,
+} from "../harness-homes";
 
 export const CODEX_AGENT_ALLOWED_PATHS = ["agents/", "agent-toolkit/"];
 export const CODEX_SKILL_ALLOWED_PATHS = ["skills/"];
-
-function codexHome(env: RootRequest["env"], homeDirectory: string) {
-  const root = env.CODEX_HOME || path.join(homeDirectory, ".codex");
-
-  if (!path.isAbsolute(root)) {
-    throw Error("CODEX_HOME must be an absolute path");
-  }
-
-  return root;
-}
 
 export function locateCodexTargets({
   scope,
@@ -29,14 +26,13 @@ export function locateCodexTargets({
   const skillsRoot =
     scope === "project"
       ? path.join(repository, ".agents")
-      : path.join(homeDirectory, ".agents");
-  const configuredCopilotRoot =
-    scope === "user"
-      ? (env.COPILOT_HOME ?? path.join(homeDirectory, ".copilot"))
-      : undefined;
+      : codexUserSkillsRoot(env, homeDirectory);
   const conflictingRoots =
-    configuredCopilotRoot && path.isAbsolute(configuredCopilotRoot)
-      ? [configuredCopilotRoot]
+    scope === "user"
+      ? conflictingHomes([
+          () => copilotHome(env, homeDirectory),
+          () => claudeCodeHome(env, homeDirectory),
+        ])
       : [];
   const requiredDirectory = scope === "project" ? repository : undefined;
 

@@ -1,7 +1,16 @@
 import type { PendingOperation, TargetState } from "../contracts/types";
 
+const pendingRoots = new WeakMap<PendingOperation, string>();
+
+export function rememberPendingRoot(
+  pending: PendingOperation,
+  root: string,
+): void {
+  pendingRoots.set(pending, root);
+}
+
 /**
- * Pure decisions for the one-entry pending journal. A pending operation was
+ * Decisions for the one-entry pending journal. A pending operation was
  * written before its file operation, so the destination is either already at
  * `after` (adopt), still at `before` (discard), or something else (conflict).
  */
@@ -17,8 +26,12 @@ export function classifyPending(
   if (found === pending.after) return { adopt: pending.after };
   if (found === pending.before) return { adopt: undefined };
 
+  const root = pendingRoots.get(pending);
   throw Error(
-    `Interrupted operation conflict on target ${targetId}: ${pending.path}`,
+    `Interrupted operation conflict on target ${targetId}` +
+      (root ? ` at ${root}` : "") +
+      `: pending ${pending.action} ${pending.path}. See ` +
+      "docs/installation.md#recovering-from-an-interrupted-operation",
   );
 }
 
