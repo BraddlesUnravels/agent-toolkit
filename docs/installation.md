@@ -189,6 +189,31 @@ another unchanged. A rerun reconciles completed journals before continuing.
 
 `status` and `verify` inspect **recorded installed content**; they do not prove that the current remote branch is newer or that Copilot has loaded the files. `verify` returns a failure status for missing/modified managed files or an empty/pending installation.
 
+## Verify installation and workflow policy separately
+
+The [Stage 06 cross-harness record](verification/stage-06.md) documents
+six-scope filesystem smoke coverage and remaining verification gates. To run
+the standalone, dependency-free smoke suite before a release:
+
+```bash
+node --test tests/cross-harness-smoke.test.mjs
+```
+
+This checks that generated Copilot and Claude rules include the `should ` test
+naming and mandatory independent-review text, and that Codex stores the same
+text as **inactive references**. It also checks dry-run, ownership, upgrade,
+verify, conflict prevention and uninstall. It does **not** validate observed
+agent delegation or model compliance. Run the repository's full Node 24+
+`npm ci`, `npm run build` and `npm run check` gates separately; the smoke suite
+is not a substitute for them.
+
+For implementation work, request the discovered `independent-reviewer` to
+inspect the exact candidate, using a separate context. If it is not available
+or does not run, report **Independent review pending**. A statement in an
+installed instruction file is not an enforced review hook. Do not bypass the
+gate by having the implementing agent review its own changes. New or modified
+`test(...)` and `it(...)` descriptions must start with lowercase `should `.
+
 ## Confirm discovery in Copilot CLI
 
 Start a new Copilot CLI session in a consuming project. Use:

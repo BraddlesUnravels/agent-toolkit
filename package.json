@@ -29,7 +29,7 @@
     "format:check": "prettier --check .",
     "build": "tsx esbuild.config.ts",
     "build:check": "tsx esbuild.config.ts .build-check.mjs && cmp .build-check.mjs scripts/install.mjs; s=$?; rm -f .build-check.mjs; exit $s",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts tests/*.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run build:check && npm test"
   }
 }

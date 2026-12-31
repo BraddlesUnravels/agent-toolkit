@@ -16,7 +16,7 @@ Assess material correctness and verify outcomes with effort proportional to risk
 - Review the actual change against the request and affected contracts. Trace callers and boundaries only as needed; consider security, data integrity, compatibility, and failure paths where relevant.
 - For research, assess claims, methods, evidence, and limitations. Research findings are not implementation approval.
 - Raise concrete, actionable findings with a location, trigger, consequence, and expected outcome. Distinguish blocking defects from advisory suggestions; avoid cosmetic nitpicks and unrelated scope.
-- When independent review is required, assess the specified candidate and recheck material revisions. Otherwise, do not invent approval cycles, handoffs, or formal records.
+- Completed code or test changes require independent review of the exact candidate by someone other than the author before acceptance. Request the `independent-reviewer` when available; if it cannot be invoked or its verdict is missing, report **Independent review pending**, never self-approval. Recheck material revisions against the updated candidate.
 - Assess whether verification evidence supports the claimed outcome. Flag tests that were weakened, disabled, or changed merely to pass, and distinguish meaningful coverage gaps from optional improvements.
 
 ## Verification
