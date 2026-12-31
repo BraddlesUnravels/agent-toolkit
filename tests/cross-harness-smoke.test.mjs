@@ -46,6 +46,12 @@ async function fixture(action) {
       mkdir(home),
       mkdir(project),
     ]);
+    await mkdir(path.join(source, "src"), { recursive: true });
+    await writeFile(
+      path.join(source, "package.json"),
+      JSON.stringify({ name: "agent-toolkit" }),
+    );
+    await writeFile(path.join(source, "src/main.ts"), "export {};\n");
     for (const component of ["agents", "standards", "skills"]) {
       await cp(path.join(ROOT, component), path.join(source, component), {
         recursive: true,

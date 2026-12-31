@@ -1,9 +1,36 @@
-import type { CliOptions, LifecycleReport } from "../contracts/types";
+import type {
+  CliOptions,
+  LifecycleReport,
+  ManifestSource,
+  TargetReport,
+} from "../contracts/types";
+
+function sourceLine(source: ManifestSource) {
+  if (source.kind === "local")
+    return `Source: local checkout, installer ${source.installer}`;
+  return (
+    `Source: ${source.repository ?? "unknown"}@${source.ref ?? "unknown"} ` +
+    `(commit ${source.commit ?? "unknown"}), installer ${source.installer}`
+  );
+}
+
+function verifyReasons(target: TargetReport) {
+  const reasons: string[] = [];
+  const files = target.files ?? [];
+  if (!files.length) reasons.push("no installation recorded");
+  if (target.pending)
+    reasons.push(`pending operation on ${target.pending.path}`);
+
+  const missing = files.filter((file) => file.status === "MISSING").length;
+  const modified = files.filter((file) => file.status === "MODIFIED").length;
+  if (missing) reasons.push(`${missing} missing`);
+  if (modified) reasons.push(`${modified} modified`);
+  return reasons.join(", ");
+}
 
 /**
  * Command presentation only: turns a lifecycle report into output lines and
  * an exit code.
- *
  */
 export function presentReport(
   options: Pick<CliOptions, "command" | "dryRun">,
@@ -16,15 +43,27 @@ export function presentReport(
     options.command === "status" || options.command === "verify";
 
   for (const target of report.targets) {
-    out.push(
-      `Target${multipleTargets && target.id ? ` [${target.id}]` : ""}: ` +
-        target.root,
-    );
+    const label = multipleTargets && target.id ? ` [${target.id}]` : "";
+    out.push(`Target${label}: ${target.root}`);
+
+    const files = target.files ?? [];
+    if (inspecting && !files.length && !target.pending)
+      out.push("No toolkit installation recorded");
+
+    if (target.source) out.push(sourceLine(target.source));
+    else if (inspecting && files.length)
+      out.push(
+        "Source: not recorded (installed by an earlier installer version)",
+      );
 
     if (target.pending) out.push(`PENDING ${target.pending.path}`);
 
-    for (const file of target.files ?? []) {
+    for (const file of files) {
       out.push(`${file.status.padEnd(8)} ${file.path}`);
+    }
+
+    if (options.command === "verify" && !target.ok) {
+      err.push(`Verify failed${label}: ${verifyReasons(target)}`);
     }
   }
 

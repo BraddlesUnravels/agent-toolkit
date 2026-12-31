@@ -132,6 +132,15 @@ export interface RenderContext {
 export interface CanonicalSource {
   files: Map<string, Buffer>;
   revision: string;
+  commit?: string | null;
+}
+
+export interface ManifestSource {
+  kind: "github" | "local";
+  repository?: string;
+  ref?: string;
+  commit: string | null;
+  installer: string;
 }
 
 export interface PendingOperation {
@@ -145,6 +154,7 @@ export interface OwnershipManifest {
   version: 1;
   files: Record<string, string>;
   pending: PendingOperation | null;
+  source?: ManifestSource;
 }
 
 export interface PlannedAction extends PendingOperation {
@@ -197,6 +207,7 @@ export interface TargetReport {
   ok?: boolean;
   actions?: PlannedAction[];
   conflicts?: string[];
+  source?: ManifestSource | null;
 }
 
 export interface LifecycleReport {
@@ -210,6 +221,7 @@ export interface LifecycleReport {
 export interface LifecycleOptions {
   dryRun?: boolean;
   acceptDegraded?: boolean;
+  provenance?: ManifestSource;
 }
 
 export interface CliOptions {

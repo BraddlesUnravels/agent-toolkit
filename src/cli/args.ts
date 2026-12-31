@@ -1,10 +1,14 @@
 import path from "node:path";
 
 import type { CliOptions, LifecycleCommand } from "../contracts/types";
+import { INSTALLER_VERSION } from "../version";
 
-export const help = `Usage:
+export const help = `agent-toolkit installer ${INSTALLER_VERSION}
+
+Usage:
+  node install.mjs --version
   node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run] [--accept-degraded]
-  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_SHA] [--dry-run] [--accept-degraded]
+  node install.mjs install --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--github OWNER/REPO] [--ref BRANCH_TAG_OR_FULL_SHA] [--dry-run] [--accept-degraded]
   node install.mjs status|verify|uninstall --scope user|project [--harness copilot|claude-code|codex] [--repo ABSOLUTE_PATH] [--dry-run for uninstall]
 
 A complete local checkout is used when present; otherwise files are fetched from
@@ -14,7 +18,8 @@ to copilot. Codex standards require explicit --accept-degraded because their
 references are not natively path-activated. Private repositories are not
 supported.`;
 
-export type ParsedArgs = { command: "help" } | CliOptions;
+export type ParsedArgs =
+  { command: "help" } | { command: "version" } | CliOptions;
 
 const COMMANDS = ["install", "status", "verify", "uninstall"];
 const VALUE_FLAGS = ["--scope", "--repo", "--github", "--ref", "--harness"];
@@ -24,6 +29,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
   if (command === "help" || command === "--help" || !command) {
     return { command: "help" };
+  }
+
+  if (command === "--version") {
+    if (args.length) throw Error(`Unknown argument: ${args[0]}`);
+    return { command: "version" };
   }
 
   if (!COMMANDS.includes(command)) {

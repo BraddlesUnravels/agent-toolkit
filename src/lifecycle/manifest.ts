@@ -1,4 +1,5 @@
 import type {
+  ManifestSource,
   OwnershipManifest,
   PendingOperation,
   RenderTarget,
@@ -8,6 +9,23 @@ import { isRecord } from "../shared/util";
 import { SHA256 } from "./constants";
 
 type ManifestTarget = Pick<RenderTarget, "allowedPaths" | "protectedPaths">;
+
+const SOURCE_KEYS = new Set([
+  "kind",
+  "repository",
+  "ref",
+  "commit",
+  "installer",
+]);
+const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+function hasControlCharacter(value: string) {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 export function emptyManifest(): OwnershipManifest {
   return { version: 1, files: {}, pending: null };
@@ -66,6 +84,52 @@ function validatePending(pending: PendingOperation, target: ManifestTarget) {
   }
 }
 
+function parseManifestSource(value: unknown): ManifestSource {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((key) => !SOURCE_KEYS.has(key)) ||
+    (value.kind !== "github" && value.kind !== "local") ||
+    typeof value.installer !== "string" ||
+    value.installer.length === 0 ||
+    value.installer.length > 64 ||
+    hasControlCharacter(value.installer) ||
+    (value.commit !== null &&
+      (typeof value.commit !== "string" || !COMMIT.test(value.commit)))
+  )
+    throw Error("Invalid manifest source record");
+
+  if (value.kind === "local") {
+    if (
+      value.commit !== null ||
+      value.repository !== undefined ||
+      value.ref !== undefined
+    )
+      throw Error("Invalid manifest source record");
+    return {
+      kind: "local",
+      commit: null,
+      installer: value.installer,
+    };
+  }
+
+  if (
+    typeof value.repository !== "string" ||
+    !REPOSITORY.test(value.repository) ||
+    typeof value.ref !== "string" ||
+    !/^[\w./-]+$/.test(value.ref) ||
+    value.ref.includes("..")
+  )
+    throw Error("Invalid manifest source record");
+
+  return {
+    kind: "github",
+    repository: value.repository,
+    ref: value.ref,
+    commit: value.commit,
+    installer: value.installer,
+  };
+}
+
 /**
  * Validate a decoded version 1 ownership manifest against one render target.
  */
@@ -86,13 +150,28 @@ export function parseManifest(
   const pending = (value.pending ?? null) as PendingOperation | null;
   if (pending) validatePending(pending, target);
 
+  if (value.source === undefined) {
+    return {
+      version: 1,
+      files: value.files as Record<string, string>,
+      pending,
+    };
+  }
+
   return {
     version: 1,
     files: value.files as Record<string, string>,
     pending,
+    source: parseManifestSource(value.source),
   };
 }
 
 export function serializeManifest(manifest: OwnershipManifest) {
-  return Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
+  const value = {
+    version: manifest.version,
+    files: manifest.files,
+    pending: manifest.pending,
+    ...(manifest.source === undefined ? {} : { source: manifest.source }),
+  };
+  return Buffer.from(JSON.stringify(value, null, 2) + "\n");
 }

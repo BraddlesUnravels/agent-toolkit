@@ -1,8 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readFile, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
 
 import type { CanonicalSource } from "../contracts/types";
 import { statOrNull } from "../shared/fs";
+import { isRecord } from "../shared/util";
 import { CANONICAL_ROOTS } from "../compiler/constants";
 
 export async function readLocalTree(
@@ -49,6 +50,92 @@ export async function hasLocalSources(sourceRoot: string) {
   );
 }
 
+function isInside(parent: string, child: string) {
+  const relative = path.relative(parent, child);
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+async function installerBelongsToCheckout(
+  sourceRoot: string,
+  installerPath: string,
+) {
+  const installer = await statOrNull(installerPath);
+  const scripts = await statOrNull(path.join(sourceRoot, "scripts"));
+  const src = await statOrNull(path.join(sourceRoot, "src"));
+
+  if (
+    !installer?.isFile() ||
+    installer.isSymbolicLink() ||
+    !scripts?.isDirectory() ||
+    scripts.isSymbolicLink() ||
+    !src?.isDirectory() ||
+    src.isSymbolicLink()
+  )
+    return false;
+
+  try {
+    const [installerReal, scriptsReal, srcReal] = await Promise.all([
+      realpath(installerPath),
+      realpath(path.join(sourceRoot, "scripts")),
+      realpath(path.join(sourceRoot, "src")),
+    ]);
+    return (
+      isInside(scriptsReal, installerReal) || isInside(srcReal, installerReal)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function isToolkitCheckout(
+  sourceRoot: string,
+  installerPath?: string,
+): Promise<boolean> {
+  const [root, packageFile, srcDirectory, mainFile, localSources] =
+    await Promise.all([
+      statOrNull(sourceRoot),
+      statOrNull(path.join(sourceRoot, "package.json")),
+      statOrNull(path.join(sourceRoot, "src")),
+      statOrNull(path.join(sourceRoot, "src/main.ts")),
+      hasLocalSources(sourceRoot),
+    ]);
+
+  if (
+    !root?.isDirectory() ||
+    root.isSymbolicLink() ||
+    !packageFile?.isFile() ||
+    packageFile.isSymbolicLink() ||
+    !srcDirectory?.isDirectory() ||
+    srcDirectory.isSymbolicLink() ||
+    !mainFile?.isFile() ||
+    mainFile.isSymbolicLink() ||
+    !localSources
+  )
+    return false;
+
+  let packageValue: unknown;
+  try {
+    packageValue = JSON.parse(
+      await readFile(path.join(sourceRoot, "package.json"), "utf8"),
+    ) as unknown;
+  } catch {
+    return false;
+  }
+
+  if (!isRecord(packageValue) || packageValue.name !== "agent-toolkit")
+    return false;
+
+  return (
+    installerPath === undefined ||
+    (await installerBelongsToCheckout(sourceRoot, installerPath))
+  );
+}
+
 /**
  * Read the canonical roots of a local toolkit tree as raw bytes.
  */
@@ -72,5 +159,9 @@ export async function readCanonicalTree(
 export async function localSource(
   sourceRoot: string,
 ): Promise<CanonicalSource> {
-  return { files: await readCanonicalTree(sourceRoot), revision: "local" };
+  return {
+    files: await readCanonicalTree(sourceRoot),
+    revision: "local",
+    commit: null,
+  };
 }

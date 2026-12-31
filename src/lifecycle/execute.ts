@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   LifecycleCommand,
   LifecycleOptions,
@@ -10,7 +12,7 @@ import { assertCompatibilityPolicy } from "../policy/compatibility";
 import { applyPlan } from "./apply";
 import { observeHashes } from "./inspect";
 import { reconcileRecovery } from "./journal";
-import { removeEmptyManifest } from "./manifest-store";
+import { removeEmptyManifest, saveManifest } from "./manifest-store";
 import {
   installObservationPaths,
   planInstall,
@@ -38,6 +40,7 @@ async function inspectTargets(states: TargetState[], report: LifecycleReport) {
       pending: manifest.pending,
       files,
       ok,
+      source: manifest.source ?? null,
     });
   }
 
@@ -157,6 +160,15 @@ export async function executeLifecycle(
 
   await persistRecovery(recoveries);
   await applyTargets(command, states, report);
+
+  if (command === "install" && options.provenance !== undefined) {
+    for (const state of states) {
+      if (isDeepStrictEqual(state.manifest.source, options.provenance))
+        continue;
+      state.manifest.source = options.provenance;
+      await saveManifest(state.target, state.manifest);
+    }
+  }
 
   return report;
 }
